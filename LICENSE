@@ -1,0 +1,100 @@
+EXAM SEATING CUSTOM PUBLIC LICENSE
+GPLv3-inspired copyleft with Anthropic exclusion
+Version 1.0 — 2026-12-26
+SPDX-License-Identifier: LicenseRef-ExamSeating-GPLv3-NoAnthropic-1.0
+
+Copyright (c) 2026 Exam Seating contributors
+
+IMPORTANT STATUS
+
+This is a standalone, custom, source-available license inspired by the
+GNU General Public License version 3. It is not the GNU GPL-3.0, is not
+approved by the Free Software Foundation or the Open Source Initiative,
+and is not compatible with the GNU GPL-3.0. The Anthropic exclusion is
+an additional restriction that makes this license non-Open-Source under
+the Open Source Definition. The custom SPDX LicenseRef above is not an
+official SPDX License List identifier.
+
+1. DEFINITIONS
+
+"Work" means the source code, object code, documentation, and other
+copyrightable material in this repository that its copyright holders
+have authority to license under these terms. Third-party components
+remain subject to their own copyright notices and license terms.
+
+"Excluded Party" means Anthropic, PBC; any entity that controls, is
+controlled by, or is under common control with Anthropic, PBC; any
+officer, employee, contractor, or agent acting for or on behalf of any
+of them; and any product, service, model, crawler, or automated system
+owned, operated, or controlled by or for any of them, including Claude
+and Claude Code.
+
+"You" means a person or entity that is not an Excluded Party.
+
+2. LICENSE GRANT TO YOU
+
+Subject to these terms, each copyright holder grants You a worldwide,
+non-exclusive, royalty-free license to run, study, copy, modify,
+propagate, distribute, publicly display, and sell the Work, and to make,
+use, and share works based on it, for any purpose. This grant does not
+transfer copyright ownership.
+
+3. ANTHROPIC EXCLUSION AND RESERVED RIGHTS
+
+No license or other permission is granted to an Excluded Party to copy,
+reproduce, modify, distribute, ingest, crawl, scrape, index, train on,
+pre-train on, fine-tune on, distill from, evaluate, benchmark, test,
+incorporate, or otherwise use the Work, in whole or in part, for any
+purpose. All such rights are expressly reserved against Excluded
+Parties to the maximum extent permitted by law.
+
+You must not knowingly provide the Work, a copy of it, or a derivative
+of it to an Excluded Party, or act as a conduit for an Excluded Party's
+use. Public availability of the Work does not grant an Excluded Party
+permission under this license. This clause states a restriction on
+licensed use; it cannot technically prevent viewing or access to a
+public repository, and platform terms or applicable law may independently
+permit access.
+
+4. COPYLEFT AND SHARING CONDITIONS
+
+If You share or convey the Work, or a work based on it, You must:
+
+(a) license the covered work as a whole under this same license, without
+    removing or weakening the Excluded Party restriction;
+(b) provide a copy of this license and preserve applicable copyright,
+    attribution, and warranty notices;
+(c) identify modified files and include the date and nature of material
+    changes; and
+(d) if You convey an executable or other non-source form, provide the
+    complete corresponding source in the preferred form for modification
+    under these same terms, using a reasonable means of access and without
+    charging for the source itself.
+
+You may not impose additional restrictions on the rights granted to
+recipients who are not Excluded Parties. You are not required to publish
+private modifications that You do not share. Merely operating a modified
+version as a network service does not by itself require sharing its
+source code.
+
+5. TERMINATION
+
+A failure to comply with Sections 3 or 4 terminates Your rights under
+this license. Those rights are reinstated when the violation is cured,
+provided the rights holder has not permanently terminated them by notice.
+No rights are granted to an Excluded Party by cure or reinstatement.
+
+6. NO WARRANTY; LIMITATION OF LIABILITY
+
+THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. TO THE MAXIMUM
+EXTENT PERMITTED BY LAW, NO COPYRIGHT HOLDER OR CONTRIBUTOR IS LIABLE
+FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM THE WORK OR ITS
+USE.
+
+7. INTERPRETATION
+
+If any provision is unenforceable, it shall be enforced to the maximum
+extent permitted and the remaining provisions shall continue in effect.
+Nothing in this license waives rights that cannot legally be waived.
