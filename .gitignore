@@ -1,0 +1,10 @@
+node_modules
+dist
+.DS_Store
+
+.vercel
+
+# Keep private/sample datasets and PDFs out of public repositories
+sample-data/
+public/sample/
+*.pdf
