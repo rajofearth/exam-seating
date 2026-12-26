@@ -41,7 +41,8 @@ export const ClassSheetView: React.FC<ClassSheetViewProps> = ({
     return (
       <div className="print-only-sheet excel-sheet-times mx-auto max-w-[780px] px-7 py-6 shadow-[0_0_0_1px_rgb(0_0_0/0.14),0_4px_16px_rgb(0_0_0/0.06)]">
         <div className="text-center leading-[1.35] mb-3">
-          <div className="text-[14px] font-bold">Exam Seating</div>
+          <div className="text-[13px] font-bold">Marathwada Shikshan Prasarak Mandal&apos;s</div>
+          <div className="text-[14px] font-bold">DEOGIRI COLLEGE</div>
           <div className="text-[13px]">
             Paper Wise Attendance Sheet {paper.className} ({paper.students.length} students)
           </div>
@@ -96,7 +97,10 @@ export const ClassSheetView: React.FC<ClassSheetViewProps> = ({
           </div>
 
           <div className="text-center leading-[1.32] mb-2">
-            <div className="text-[13.5px] font-bold">Exam Seating</div>
+            <div className="text-[12px] font-bold">M.S.P. Mandal&apos;s</div>
+            <div className="text-[13.5px] font-bold">
+              Deogiri College, Chhatrapati Sambhajinagar
+            </div>
             <div className="text-[12px] font-bold">{paper.examTitle}</div>
             <div className="text-[11.5px] font-bold">{paper.facultyLines[0]}</div>
             <div className="text-[11.5px] font-bold">{paper.facultyLines[1]}</div>

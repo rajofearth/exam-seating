@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import type { HallSlice, PaperRecord, SummaryHallRow } from '../types';
 import type { RoomBenchViewData } from './allocator';
-import { SCIENCE_FACULTY_LINES } from '../data/examData';
+import { SCIENCE_FACULTY_LINES } from '../data/deogiriData';
 
 export function computeHallSlices(paper: PaperRecord): HallSlice[] {
   let cursor = 0;
@@ -100,7 +100,8 @@ function writeClassSheetToWorksheet(ws: ExcelJS.Worksheet, paper: PaperRecord) {
     rowIdx++;
 
     const headerLines = [
-      { text: 'Exam Seating', size: 12 },
+      { text: "M.S.P. Mandal's", size: 11 },
+      { text: 'Deogiri College, Chhatrapati Sambhajinagar', size: 12 },
       { text: paper.examTitle, size: 11 },
       { text: paper.facultyLines[0], size: 10 },
       { text: paper.facultyLines[1], size: 10 },
@@ -231,7 +232,7 @@ export async function exportRoomPairingXlsx(
 
     ws.mergeCells(rowIdx, 1, rowIdx, 7);
     const meta = ws.getCell(rowIdx, 1);
-    meta.value = `Exam Seating  |  ${sessionInfo.sessionName}  |  ${sessionInfo.date}  |  ${sessionInfo.time}`;
+    meta.value = `Deogiri College, Chhatrapati Sambhajinagar  |  ${sessionInfo.sessionName}  |  ${sessionInfo.date}  |  ${sessionInfo.time}`;
     meta.font = { name: 'Times New Roman', size: 10, bold: true };
     meta.alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(rowIdx).height = 17;
@@ -337,7 +338,8 @@ export async function exportJumboXlsx(
   ];
 
   const topLines = [
-    { text: 'Exam Seating', size: 13, bold: true },
+    { text: "M.S.P. Mandal's", size: 11, bold: false },
+    { text: 'Deogiri College, Chhatrapati Sambhajinagar', size: 13, bold: true },
     { text: 'Theory End Semester Examination (UG) OCT. / NOV. 2026', size: 12, bold: true },
     { text: 'SEATING ARRANGEMENT', size: 12, bold: true },
     { text: opts.facultyLines[0], size: 11, bold: true },

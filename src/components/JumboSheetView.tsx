@@ -89,7 +89,10 @@ export const JumboSheetView: React.FC<JumboSheetViewProps> = ({
       {/* Unified outer bordered container so header and table share exact left/right edges on screen & A4 print */}
       <div className="w-full box-border">
         <div className="border border-black border-b-0 text-center leading-[1.35] pt-2">
-          <div className="text-[14.5px] font-bold">Exam Seating</div>
+          <div className="text-[12.5px]">M.S.P. Mandal&apos;s</div>
+          <div className="text-[14.5px] font-bold">
+            Deogiri College, Chhatrapati Sambhajinagar
+          </div>
           <div className="text-[13px] font-bold">
             Theory End Semester Examination (UG) OCT. / NOV. 2026
           </div>

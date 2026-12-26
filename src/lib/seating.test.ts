@@ -4,9 +4,9 @@ import path from 'node:path';
 import { computeHallSlices, getPaperStrength, getPaperSummaryRows, parseClassExcelForJumbo } from './excelService';
 import { autoAssignAllPapersAB, buildRoomBenchViews } from './allocator';
 import type { PaperRecord } from '../types';
-import { DEFAULT_HALLS, SCIENCE_FACULTY_LINES } from '../data/examData';
+import { DEOGIRI_HALLS, SCIENCE_FACULTY_LINES } from '../data/deogiriData';
 
-describe('Exam seating core logic', () => {
+describe('Exam seating core logic & real Deogiri fixtures', () => {
   it('slices students accurately with seat-number gaps preserved', () => {
     const paper: PaperRecord = {
       id: 'p1',
@@ -122,8 +122,8 @@ describe('Exam seating core logic', () => {
       mkPaper('bds', 'B.Sc. Data Sci.', 'URWBDS26', 125),
     ];
 
-    const assigned = autoAssignAllPapersAB(input, DEFAULT_HALLS);
-    const rooms = buildRoomBenchViews(assigned, DEFAULT_HALLS);
+    const assigned = autoAssignAllPapersAB(input, DEOGIRI_HALLS);
+    const rooms = buildRoomBenchViews(assigned, DEOGIRI_HALLS);
 
     // CS (211) fills Side A of 7 rooms; DS (125) + IT (67) = 192 fill Side B of those EXACT same 7 rooms!
     expect(rooms).toHaveLength(7);
@@ -138,9 +138,9 @@ describe('Exam seating core logic', () => {
     }
   });
 
-  it('keeps the default hall directory at 1,470 seats per side', () => {
-    const total = DEFAULT_HALLS.reduce((sum, h) => sum + h.capacity, 0);
-    expect(DEFAULT_HALLS).toHaveLength(39);
+  it('keeps the exact 39 Deogiri halls totaling 1,470 seats per side', () => {
+    const total = DEOGIRI_HALLS.reduce((sum, h) => sum + h.capacity, 0);
+    expect(DEOGIRI_HALLS).toHaveLength(39);
     expect(total).toBe(1470);
   });
 });

@@ -11,9 +11,10 @@ export const ARTS_COMMERCE_FACULTY_LINES: [string, string] = [
 ];
 
 /**
- * Default room list and per-side seating capacities.
+ * Master room list and per-side seating capacities directly from
+ * Daily Report 26 OCT 2026.xlsx -> "HALL CAPACITY" sheet (Total: 1,470 per side).
  */
-export const DEFAULT_HALLS: HallMaster[] = [
+export const DEOGIRI_HALLS: HallMaster[] = [
   { name: '32', capacity: 25, wing: 'Main' },
   { name: '41', capacity: 40, wing: 'Main' },
   { name: '42', capacity: 47, wing: 'Main' },
@@ -59,18 +60,18 @@ export const DEFAULT_HALLS: HallMaster[] = [
   { name: 'JR 65', capacity: 48, wing: 'Junior' },
 ];
 
-const HALLS_STORAGE_KEY = 'exam_seating_halls_v1';
+const HALLS_STORAGE_KEY = 'deogiri_exam_halls_v1';
 
 export function loadSavedHalls(): HallMaster[] {
   try {
     const raw = localStorage.getItem(HALLS_STORAGE_KEY);
-    if (!raw) return DEFAULT_HALLS;
+    if (!raw) return DEOGIRI_HALLS;
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) return parsed;
   } catch {
     // ignore storage failures
   }
-  return DEFAULT_HALLS;
+  return DEOGIRI_HALLS;
 }
 
 export function saveHalls(halls: HallMaster[]): void {
@@ -81,7 +82,7 @@ export function saveHalls(halls: HallMaster[]): void {
   }
 }
 
-export function getHallCapacity(hallName: string, list: HallMaster[] = DEFAULT_HALLS): number {
+export function getHallCapacity(hallName: string, list: HallMaster[] = DEOGIRI_HALLS): number {
   const norm = hallName.trim().toUpperCase().replace(/\s+/g, ' ');
   const found = list.find((h) => h.name.toUpperCase() === norm);
   return found ? found.capacity : 40;

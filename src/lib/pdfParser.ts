@@ -4,7 +4,7 @@ import type { PaperRecord, Student } from '../types';
 import {
   ARTS_COMMERCE_FACULTY_LINES,
   SCIENCE_FACULTY_LINES,
-} from '../data/examData';
+} from '../data/deogiriData';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 

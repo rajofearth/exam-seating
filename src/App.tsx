@@ -18,7 +18,7 @@ import {
   SCIENCE_FACULTY_LINES,
   loadSavedHalls,
   saveHalls,
-} from './data/examData';
+} from './data/deogiriData';
 import { parseAttendancePdf } from './lib/pdfParser';
 import {
   exportAllClassSheetsXlsx,
@@ -458,7 +458,7 @@ export function App() {
           <div className="flex items-center gap-2.5">
             <span className="h-2.5 w-2.5 rounded-[3px] bg-[var(--accent)]" />
             <span className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--ink)]">
-              Exam Seating
+              Deogiri Exam Seating
             </span>
           </div>
 
@@ -1330,7 +1330,7 @@ export function App() {
                     Upload class attendance PDFs
                   </h2>
                   <p className="mt-1.5 text-[13px] text-[var(--ink-secondary)]">
-                    Drop one or more attendance PDFs here to auto-pair classes on Side A &amp; Side B of each room, generate desk numbers, and export Jumbo seating plans.
+                    Drop one or more Deogiri attendance PDFs here to auto-pair classes on Side A &amp; Side B of each room, generate desk numbers, and export Jumbo seating plans.
                   </p>
                   <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                     <button

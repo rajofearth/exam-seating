@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowCounterClockwise, Plus, Trash, X } from '@phosphor-icons/react';
 import type { HallMaster } from '../types';
-import { DEFAULT_HALLS } from '../data/examData';
+import { DEOGIRI_HALLS } from '../data/deogiriData';
 
 interface HallDirectoryModalProps {
   halls: HallMaster[];
@@ -57,8 +57,8 @@ export const HallDirectoryModal: React.FC<HallDirectoryModalProps> = ({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => onChange(DEFAULT_HALLS)}
-              title="Reset to default rooms"
+              onClick={() => onChange(DEOGIRI_HALLS)}
+              title="Reset to Deogiri default rooms"
               className="inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
             >
               <ArrowCounterClockwise size={14} />

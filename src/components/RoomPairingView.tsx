@@ -60,7 +60,10 @@ export const RoomPairingView: React.FC<RoomPairingViewProps> = ({
             </div>
 
             <div className="text-center leading-[1.3] mb-2">
-              <div className="text-[13.5px] font-bold">Exam Seating</div>
+              <div className="text-[12px] font-bold">M.S.P. Mandal&apos;s</div>
+              <div className="text-[13.5px] font-bold">
+                Deogiri College, Chhatrapati Sambhajinagar
+              </div>
               <div className="text-[12px] font-bold">
                 Hall Bench Seating Chart (Side A &amp; Side B)
               </div>
