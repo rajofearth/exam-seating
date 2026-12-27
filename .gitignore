@@ -8,3 +8,4 @@ dist
 sample-data/
 public/sample/
 *.pdf
+storage/
