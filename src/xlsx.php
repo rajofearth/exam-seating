@@ -1,24 +1,8 @@
 <?php
 declare(strict_types=1);
-
 require_once __DIR__ . '/allocator.php';
 require_once __DIR__ . '/data.php';
-
-/**
- * Pure PHP OOXML (.xlsx) writer & reader using zlib (no ZipArchive extension needed).
- */
-
-/* -------------------------------------------------------------------------- */
-/* Minimal pure-PHP ZIP Builder & Reader                                      */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Builds a valid ZIP archive string from ['path/in/zip' => 'contents'].
- *
- * @param array<string, string> $files
- */
-function pureZipBuild(array $files): string
-{
+function pureZipBuild(array $files): string {
     $data = '';
     $centralDir = '';
     foreach ($files as $name => $content) {
@@ -26,7 +10,6 @@ function pureZipBuild(array $files): string
         $payload = gzdeflate($content, 6);
         $method = $payload === false ? 0 : 8;
         if (!$method) $payload = $content;
-
         // Both headers share version, flags, compression, timestamp, CRC, sizes and lengths.
         $fields = pack('vvvvvVVVvv', 20, 0, $method, 0, 0x5421,
             crc32($content), strlen($payload), strlen($content), strlen($name), 0);
@@ -37,14 +20,7 @@ function pureZipBuild(array $files): string
     return $data . $centralDir . pack('VvvvvVVv', 0x06054B50, 0, 0,
         count($files), count($files), strlen($centralDir), strlen($data), 0);
 }
-
-/**
- * Reads entries from a ZIP archive binary string.
- *
- * @return array<string, string>
- */
-function pureZipRead(string $binary): array
-{
+function pureZipRead(string $binary): array {
     $entries = [];
     $len = strlen($binary);
     $end = strrpos($binary, "PK\x05\x06");
@@ -66,76 +42,22 @@ function pureZipRead(string $binary): array
     }
     return $entries;
 }
-
-/* -------------------------------------------------------------------------- */
-/* Minimal OOXML Workbook Builder                                             */
-/* -------------------------------------------------------------------------- */
-
-function xlsxEsc(string $text): string
-{
+function xlsxEsc(string $text): string {
     return htmlspecialchars($text, ENT_XML1 | ENT_QUOTES, 'UTF-8');
 }
-
-function xlsxColLetter(int $colIndex1): string
-{
-    if ($colIndex1 >= 1 && $colIndex1 <= 26) return chr(64 + $colIndex1);
-    $letter = '';
-    $n = $colIndex1;
-    while ($n > 0) {
-        $n--;
-        $letter = chr(65 + ($n % 26)) . $letter;
-        $n = intdiv($n, 26);
-    }
-    return $letter;
-}
-
-function xlsxColIndexFromRef(string $cellRef): int
-{
-    if (!preg_match('/^([A-Z]+)/i', $cellRef, $m)) {
-        return 1;
-    }
-    $letters = strtoupper($m[1]);
-    $idx = 0;
-    for ($i = 0; $i < strlen($letters); $i++) {
-        $idx = $idx * 26 + (ord($letters[$i]) - 64);
-    }
-    return max(1, $idx);
-}
-
-/**
- * Simple styled OOXML worksheet builder.
- */
-final class XlsxSheet
-{
-    public string $name;
-    /** @var array<int, float> */
-    public array $colWidths = [];
+const XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+const OFFICE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const SHEET_NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="'.OFFICE.'"';
+final class XlsxSheet {
     private string $sheetData = '';
-    /** @var array<int, string> */
-    public array $merges = [];
-    /** @var array<int, int> */
-    public array $rowBreaks = [];
-
-    public function __construct(string $name)
-    {
-        $clean = (string) preg_replace('/[\\\\\/*?:\[\]]/', '', $name);
-        $clean = trim($clean);
-        $this->name = $clean !== '' ? substr($clean, 0, 31) : 'Sheet1';
-    }
-
-    /**
-     * @param array<int, float> $widths 0-indexed list of column widths
-     */
-    public function setColumns(array $widths): void
-    {
-        $this->colWidths = array_values($widths);
-    }
-
-    public function row(int $row, int $height, array $values, int|array $styles): void {
-        // Writers emit complete rows in order. Keep only XML, no intermediate cell tree.
+    private array $merges = [], $breaks = [];
+    public int $next = 1;
+    public function __construct(public string $name, private array $widths = []) {}
+    public function row(int $height, array $values, int|array $styles): void {
+        $row = $this->next++;
         $xml = '<row r="' . $row . '" ht="' . $height . '.0" customHeight="1">';
         foreach ($values as $i => $value) {
-            $ref = xlsxColLetter($i + 1) . $row;
+            $ref = chr(65 + $i) . $row;
             $style = is_array($styles) ? $styles[$i] : $styles;
             $cell = '<c r="' . $ref . '"';
             $attr = $style ? ' s="' . $style . '"' : '';
@@ -150,96 +72,35 @@ final class XlsxSheet
         }
         $this->sheetData .= $xml . '</row>';
     }
-
-    public function title(int $row, int $height, string $text, int $style): void {
-        $this->mergeCells($row, 1, $row, count($this->colWidths));
-        $this->row($row, $height, [$text], $style);
+    function title($height, $text, $style) {
+        $this->merge(1,count($this->widths));
+        $this->row($height,[$text],$style);
     }
-
-    public function mergeCells(int $r1, int $c1, int $r2, int $c2): void
-    {
-        $this->merges[] = xlsxColLetter($c1) . $r1 . ':' . xlsxColLetter($c2) . $r2;
+    function merge($col, $last, $height = 1) {
+        $ref = chr(64+$col).$this->next.':'.chr(64+$last).($this->next+$height-1);
+        $this->merges[] = '<mergeCell ref="'.$ref.'"/>';
     }
-
-    public function addPageBreakAfter(int $row): void
-    {
-        if ($row > 0) {
-            $this->rowBreaks[] = $row;
-        }
+    function page($height, $title, $style) {
+        if ($this->next > 1) $this->breaks[] = '<brk id="'.($this->next-1).'" max="16383" man="1"/>';
+        $this->title($height,$title,$style);
     }
-
-    public function toXml(): string
-    {
-        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n";
-        $xml .= '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-            . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
-        $xml .= '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>';
-        $xml .= '<sheetViews><sheetView workbookViewId="0"/></sheetViews>';
-        $xml .= '<sheetFormatPr defaultRowHeight="16"/>';
-
-        if (!empty($this->colWidths)) {
-            $xml .= '<cols>';
-            foreach ($this->colWidths as $i => $w) {
-                $col = $i + 1;
-                $xml .= '<col min="' . $col . '" max="' . $col . '" width="' . sprintf('%.2f', $w) . '" customWidth="1"/>';
-            }
-            $xml .= '</cols>';
-        }
-
-        $xml .= '<sheetData>' . $this->sheetData . '</sheetData>';
-        if (!empty($this->merges)) {
-            $xml .= '<mergeCells count="' . count($this->merges) . '">';
-            foreach ($this->merges as $ref) {
-                $xml .= '<mergeCell ref="' . $ref . '"/>';
-            }
-            $xml .= '</mergeCells>';
-        }
-
-        $xml .= '<pageMargins left="0.39" right="0.39" top="0.39" bottom="0.39" header="0.2" footer="0.2"/>';
-        $xml .= '<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>';
-
-        if (!empty($this->rowBreaks)) {
-            $unique = array_values(array_unique($this->rowBreaks));
-            sort($unique);
-            $xml .= '<rowBreaks count="' . count($unique) . '" manualBreakCount="' . count($unique) . '">';
-            foreach ($unique as $br) {
-                $xml .= '<brk id="' . $br . '" max="16383" man="1"/>';
-            }
-            $xml .= '</rowBreaks>';
-        }
-
-        return $xml . '</worksheet>';
+    function toXml() {
+        $cols = '';
+        foreach ($this->widths as $i=>$width)
+            $cols .= sprintf('<col min="%1$d" max="%1$d" width="%2$.2f" customWidth="1"/>',$i+1,$width);
+        $merges = count($this->merges);
+        $breaks = count($this->breaks);
+        return XML_HEADER."\n<worksheet ".SHEET_NS.'><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
+            .'<sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="16"/>'
+            .($cols ? "<cols>$cols</cols>" : '')."<sheetData>{$this->sheetData}</sheetData>"
+            .($merges ? '<mergeCells count="'.$merges.'">'.implode($this->merges).'</mergeCells>' : '')
+            .'<pageMargins left="0.39" right="0.39" top="0.39" bottom="0.39" header="0.2" footer="0.2"/>'
+            .'<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>'
+            .($breaks ? '<rowBreaks count="'.$breaks.'" manualBreakCount="'.$breaks.'">'.implode($this->breaks).'</rowBreaks>' : '')
+            .'</worksheet>';
     }
 }
-
-/**
- * Shared style registry matching Deogiri Times New Roman & Calibri sheets.
- * Style IDs:
- *  0: default
- *  1: Times 18 bold right
- *  2: Times 11 bold center
- *  3: Times 12 bold center
- *  4: Times 10 bold center
- *  5: Times 11 bold center + thin border
- *  6: Times 11 bold left + thin border
- *  7: Times 10 center + thin border
- *  8: Times 10 left + thin border
- *  9: Times 15 bold right
- * 10: Times 10 bold center + thin border
- * 11: Times 9.5 bold center + thin border
- * 12: Times 9.5 center + thin border
- * 13: Times 9.5 left + thin border
- * 14: Calibri 11 center
- * 15: Calibri 13 bold center
- * 16: Calibri 12 bold center
- * 17: Calibri 11 bold center
- * 18: Calibri 11 bold center + grey fill (#A6A6A6) + thin border
- * 19: Calibri 11 bold center + thin border + wrap
- * 20: Calibri 11 center + thin border + wrap
- * 21: Calibri 12 bold center + thin border
- */
-function xlsxStylesXml(): string
-{
+function xlsxStylesXml(): string {
     // Index is the style ID used by the worksheet writers.
     static $xml;
     if (isset($xml)) return $xml;
@@ -257,22 +118,16 @@ function xlsxStylesXml(): string
             $font, $fill, $border, $fill ? ' applyFill="1"' : '',
             $border ? ' applyBorder="1"' : '', $align, $wrap ? ' wrapText="1"' : '') . "\n";
     }
-    $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    $fonts = '';
+    foreach ([11,18,11,12,10,10,15,9.5,9.5,13,12,11] as $id=>$size) {
+        $family = $id && $id < 9 ? 'Times New Roman' : 'Calibri';
+        $bold = in_array($id,[0,5,8]) ? '' : '<b/>';
+        $fonts .= sprintf('    <font>%s<sz val="%s"/><name val="%s"/></font>',$bold,$size,$family)."\n";
+    }
+    return $xml = XML_HEADER.'
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <fonts count="12">
-    <font><sz val="11"/><name val="Calibri"/></font>
-    <font><b/><sz val="18"/><name val="Times New Roman"/></font>
-    <font><b/><sz val="11"/><name val="Times New Roman"/></font>
-    <font><b/><sz val="12"/><name val="Times New Roman"/></font>
-    <font><b/><sz val="10"/><name val="Times New Roman"/></font>
-    <font><sz val="10"/><name val="Times New Roman"/></font>
-    <font><b/><sz val="15"/><name val="Times New Roman"/></font>
-    <font><b/><sz val="9.5"/><name val="Times New Roman"/></font>
-    <font><sz val="9.5"/><name val="Times New Roman"/></font>
-    <font><b/><sz val="13"/><name val="Calibri"/></font>
-    <font><b/><sz val="12"/><name val="Calibri"/></font>
-    <font><b/><sz val="11"/><name val="Calibri"/></font>
-  </fonts>
+'.$fonts.'  </fonts>
   <fills count="3">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
@@ -296,82 +151,35 @@ function xlsxStylesXml(): string
 ' . $styles . '  </cellXfs>
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>';
-    return $xml;
 }
-
-/**
- * Packages one or more XlsxSheet objects into a complete .xlsx binary string.
- *
- * @param array<int, XlsxSheet> $sheets
- */
-function xlsxBuildWorkbook(array $sheets): string
-{
-    $files = [];
-    $sheetTypes = '';
-    $workbookSheets = '';
-    $workbookRels = '';
-
-    foreach ($sheets as $idx => $sheet) {
-        $n = $idx + 1;
-        $sheetTypes .= '<Override PartName="/xl/worksheets/sheet' . $n . '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
-        $workbookSheets .= '<sheet name="' . xlsxEsc($sheet->name) . '" sheetId="' . $n . '" r:id="rId' . $n . '"/>';
-        $workbookRels .= '<Relationship Id="rId' . $n . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' . $n . '.xml"/>';
-        $files['xl/worksheets/sheet' . $n . '.xml'] = $sheet->toXml();
+function xlsxBuildWorkbook(array $sheets): string {
+    $rel = fn($id,$type,$path) => '<Relationship Id="rId'.$id.'" Type="'.OFFICE.'/'.$type.'" Target="'.$path.'"/>';
+    $rels = fn($body) => XML_HEADER.'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'.$body.'</Relationships>';
+    $type = fn($path,$kind) => '<Override PartName="/xl/'.$path.'" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.'.$kind.'+xml"/>';
+    $types = $names = $links = '';
+    foreach (array_values($sheets) as $idx=>$sheet) {
+        $n = $idx+1;
+        $path = "worksheets/sheet$n.xml";
+        $types .= $type($path,'worksheet');
+        $names .= '<sheet name="'.xlsxEsc($sheet->name).'" sheetId="'.$n.'" r:id="rId'.$n.'"/>';
+        $links .= $rel($n,'worksheet',$path);
+        $files["xl/$path"] = $sheet->toXml();
     }
-
-    $styleRelId = count($sheets) + 1;
-    $workbookRels .= '<Relationship Id="rId' . $styleRelId . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>';
-
-    $files['[Content_Types].xml'] = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-        . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-        . '<Default Extension="xml" ContentType="application/xml"/>'
-        . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-        . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
-        . $sheetTypes
-        . '</Types>';
-
-    $files['_rels/.rels'] = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
-        . '</Relationships>';
-
-    $files['xl/workbook.xml'] = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-        . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-        . '<sheets>' . $workbookSheets . '</sheets>'
-        . '</workbook>';
-
-    $files['xl/_rels/workbook.xml.rels'] = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        . $workbookRels
-        . '</Relationships>';
-
+    $files['[Content_Types].xml'] = XML_HEADER.'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        .'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        .'<Default Extension="xml" ContentType="application/xml"/>'
+        .$type('workbook.xml','sheet.main').$type('styles.xml','styles').$types.'</Types>';
+    $files['_rels/.rels'] = $rels($rel(1,'officeDocument','xl/workbook.xml'));
+    $files['xl/workbook.xml'] = XML_HEADER.'<workbook '.SHEET_NS."><sheets>$names</sheets></workbook>";
+    $files['xl/_rels/workbook.xml.rels'] = $rels($links.$rel(count($sheets)+1,'styles','styles.xml'));
     $files['xl/styles.xml'] = xlsxStylesXml();
-
     return pureZipBuild($files);
 }
-
-/* -------------------------------------------------------------------------- */
-/* Deogiri Sheet Exporters                                                    */
-/* -------------------------------------------------------------------------- */
-
-/**
- * @param array<string, mixed> $paper
- */
-function xlsxWriteClassSheetTo(XlsxSheet $ws, array $paper): void
-{
-    $ws->setColumns([6, 15, 38, 18, 11]);
-    $slices = array_values(array_filter(computeHallSlices($paper), static fn (array $s): bool => count($s['students']) > 0));
-    $rowIdx = 1;
-
-    foreach ($slices as $blockIdx => $slice) {
-        if ($blockIdx > 0) {
-            $ws->addPageBreakAfter($rowIdx - 1);
-        }
-
-        $ws->title($rowIdx++, 24, 'Hall No. ' . $slice['label'], 1);
-
+function classSheet($paper,$name='Table 1') {
+    $ws = new XlsxSheet($name,[6,15,38,18,11]);
+    foreach (computeHallSlices($paper) as $slice) {
+        if (!$slice['students']) continue;
+        $ws->page(24,'Hall No. '.$slice['label'],1);
         $faculty = $paper['facultyLines'] ?? SCIENCE_FACULTY_LINES;
         $headerLines = [
             ["M.S.P. Mandal's", 2],
@@ -383,107 +191,49 @@ function xlsxWriteClassSheetTo(XlsxSheet $ws, array $paper): void
             [$paper['sessionName'] . '          Date : ' . $paper['date'] . '          Time : ' . $paper['time'], 4],
             ['Class: ' . strtoupper((string) $paper['className']) . '   Course Code: ' . $paper['courseCode'] . '   Course Name: ' . strtoupper((string) $paper['courseName']), 4],
         ];
-
-        foreach ($headerLines as [$text, $style]) $ws->title($rowIdx++, 17, $text, $style);
-        $ws->row($rowIdx++, 18, ATTENDANCE_COLUMNS, [5,5,6,5,5]);
+        foreach ($headerLines as [$text, $style]) $ws->title(17, $text, $style);
+        $ws->row(18, ATTENDANCE_COLUMNS, [5,5,6,5,5]);
         foreach (attendanceRows($slice['students'], $slice['deskPrefix']) as $row) {
-            $ws->row($rowIdx++, 16, $row, [7,7,8,7,7]);
+            $ws->row(16, $row, [7,7,8,7,7]);
         }
     }
+    return $ws;
 }
-
-/**
- * @param array<string, mixed> $paper
- */
-function xlsxExportClassSheet(array $paper): string
-{
-    $ws = new XlsxSheet('Table 1');
-    xlsxWriteClassSheetTo($ws, $paper);
-    return xlsxBuildWorkbook([$ws]);
-}
-
-/**
- * @param array<int, array<string, mixed>> $papers
- */
-function xlsxExportAllClassSheets(array $papers): string
-{
-    $valid = array_values(array_filter(
-        $papers,
-        static fn (array $p): bool => !empty($p['students']) && !empty($p['assignments'])
-    ));
-    if (empty($valid)) {
-        return xlsxBuildWorkbook([new XlsxSheet('Empty')]);
-    }
-
-    $usedNames = [];
+function xlsxExportClassSheet($paper) { return xlsxBuildWorkbook([classSheet($paper)]); }
+function xlsxExportAllClassSheets($papers) {
     $sheets = [];
-    foreach ($valid as $paper) {
-        $base = trim((string) preg_replace('/[\\\\\/*?:\[\]]/', '', (string) $paper['className']));
-        $base = $base !== '' ? substr($base, 0, 28) : 'Class';
-        $name = $base;
-        $n = 2;
-        while (isset($usedNames[$name])) {
-            $name = substr($base, 0, 25) . ' ' . $n++;
-        }
-        $usedNames[$name] = true;
-        $ws = new XlsxSheet($name);
-        xlsxWriteClassSheetTo($ws, $paper);
-        $sheets[] = $ws;
+    foreach ($papers as $paper) {
+        if (!$paper['students'] || !$paper['assignments']) continue;
+        $base = substr(trim(str_replace(str_split('\\/*?:[]'),'',$paper['className'])),0,28);
+        $name = $base = $base === '' ? 'Class' : $base;
+        for ($n=2; isset($sheets[$name]); $n++) $name = substr($base,0,25).' '.$n;
+        $sheets[$name] = classSheet($paper,$name);
     }
-
-    return xlsxBuildWorkbook($sheets);
+    return xlsxBuildWorkbook($sheets ?: [new XlsxSheet('Empty')]);
 }
-
-/**
- * @param array<int, array<string, mixed>> $rooms
- * @param array{sessionName:string, date:string, time:string} $sessionInfo
- */
-function xlsxExportRoomPairing(array $rooms, array $sessionInfo): string
-{
-    $ws = new XlsxSheet('Room A-B Benches');
-    $ws->setColumns([7, 7, 15, 26, 7, 15, 26]);
-    $rowIdx = 1;
-
-    foreach ($rooms as $rIdx => $room) {
-        if ($rIdx > 0) {
-            $ws->addPageBreakAfter($rowIdx - 1);
-        }
-
-        $ws->title($rowIdx++, 22, "Hall No. {$room['hallName']}  ({$room['totalStudents']} students)", 9);
-        $ws->title($rowIdx++, 17, implode('  |  ', [
-            'Deogiri College, Chhatrapati Sambhajinagar', $sessionInfo['sessionName'], $sessionInfo['date'], $sessionInfo['time']
-        ]), 4);
-        $ws->mergeCells($rowIdx, 1, $rowIdx + 1, 1);
+function xlsxExportRoomPairing($rooms,$sessionInfo) {
+    $ws = new XlsxSheet('Room A-B Benches',[7,7,15,26,7,15,26]);
+    foreach ($rooms as $room) {
+        $ws->page(22,"Hall No. {$room['hallName']}  ({$room['totalStudents']} students)",9);
+        $ws->title(17,implode('  |  ',['Deogiri College, Chhatrapati Sambhajinagar',$sessionInfo['sessionName'],$sessionInfo['date'],$sessionInfo['time']]),4);
+        $ws->merge(1,1,2);
         $headers = ['Bench'];
-        foreach (['A' => 2, 'B' => 5] as $side => $column) {
-            $ws->mergeCells($rowIdx, $column, $rowIdx, $column + 2);
-            array_push($headers, "Side $side: " . departmentLabel($room["side{$side}Depts"]), '', '');
+        foreach (['A'=>2,'B'=>5] as $side=>$column) {
+            $ws->merge($column,$column+2);
+            array_push($headers,"Side $side: ".departmentLabel($room["side{$side}Depts"]),'','');
         }
-        $ws->row($rowIdx++, 18, $headers, 10);
-        $ws->row($rowIdx++, 18, ['', ...BENCH_COLUMNS, ...BENCH_COLUMNS], 10);
-        foreach (benchRows($room) as $row) $ws->row($rowIdx++, 16, $row, [11,11,12,13,11,12,13]);
+        $ws->row(18,$headers,10);
+        $ws->row(18,['',...BENCH_COLUMNS,...BENCH_COLUMNS],10);
+        foreach (benchRows($room) as $row) $ws->row(16,$row,[11,11,12,13,11,12,13]);
     }
-
     return xlsxBuildWorkbook([$ws]);
 }
-
-/**
- * Exports Jumbo Seating Plan OR Daily Report with live Excel SUM() formulas.
- *
- * @param array<int, array<string, mixed>> $papers
- * @param array{mode:string, includeSrNo:bool, sessionLine:string, semesterLine:string, facultyLines:array{0:string,1:string}} $opts
- */
-function xlsxExportJumbo(array $papers, array $opts): string
-{
+function xlsxExportJumbo(array $papers, array $opts): string {
     $isDaily = $opts['mode'] === 'daily-report';
     $includeSrNo = (bool) $opts['includeSrNo'];
-    $ws = new XlsxSheet($isDaily ? 'Daily Report' : 'Seating Plan');
-
-    $totalCols = ($isDaily ? 5 : 6) + (int)$includeSrNo;
-
-    $cols = $includeSrNo ? [6,20,36,10] : [20,36,10];
-    $ws->setColumns(array_merge($cols, $isDaily ? [15,11] : [16,16,14]));
-
+    $cols = array_merge($includeSrNo ? [6] : [],[20,36,10],$isDaily ? [15,11] : [16,16,14]);
+    $ws = new XlsxSheet($isDaily ? 'Daily Report' : 'Seating Plan',$cols);
+    $totalCols = count($cols);
     $topLines = [
         ["M.S.P. Mandal's", 14],
         ['Deogiri College, Chhatrapati Sambhajinagar', 15],
@@ -493,69 +243,49 @@ function xlsxExportJumbo(array $papers, array $opts): string
         [$opts['facultyLines'][1], 17],
         [$opts['semesterLine'], 15],
     ];
-
-    $rowIdx = 1;
-    foreach ($topLines as [$text, $style]) $ws->title($rowIdx++, 18, $text, $style);
-    $ws->mergeCells($rowIdx, 1, $rowIdx, $totalCols);
-    $ws->row($rowIdx++, 20, array_pad([$opts['sessionLine']], $totalCols, ''), 18);
-
+    foreach ($topLines as [$text, $style]) $ws->title(18, $text, $style);
+    $ws->merge(1,$totalCols);
+    $ws->row(20, array_pad([$opts['sessionLine']], $totalCols, ''), 18);
     $head = reportHeaders($includeSrNo);
     $fixed = count($head);
     if ($isDaily) {
-        $ws->row($rowIdx++, 22, [...$head, 'Hall', 'Capacity'], 19);
+        $ws->row(22, [...$head, 'Hall', 'Capacity'], 19);
     } else {
-        for ($col = 1; $col <= $fixed; $col++) $ws->mergeCells($rowIdx, $col, $rowIdx + 1, $col);
-        $ws->mergeCells($rowIdx, $fixed + 1, $rowIdx, $fixed + 2);
-        $ws->mergeCells($rowIdx, $totalCols, $rowIdx + 1, $totalCols);
-        $ws->row($rowIdx++, 22, [...$head, 'Seat Numbers', '', 'Hall'], 19);
-        $ws->row($rowIdx++, 18, [...array_fill(0, $fixed, ''), 'From', 'To', ''], 19);
+        for ($col = 1; $col <= $fixed; $col++) $ws->merge($col,$col,2);
+        $ws->merge($fixed+1,$fixed+2);
+        $ws->merge($totalCols,$totalCols,2);
+        $ws->row(22, [...$head, 'Seat Numbers', '', 'Hall'], 19);
+        $ws->row(18, [...array_fill(0, $fixed, ''), 'From', 'To', ''], 19);
     }
-
-    $start = $rowIdx;
+    $start = $ws->next;
     $number = 0;
     $styles = array_fill(0, $totalCols, 20);
     $styles[$fixed-3] = $styles[$fixed-1] = 19;
     foreach (reportEntries($papers) as ['paper' => $paper, 'rows' => $rows, 'strength' => $strength]) {
-        $first = $rowIdx;
+        if (count($rows)>1) for ($col=1; $col<=$fixed; $col++) $ws->merge($col,$col,count($rows));
         $prefix = [$paper['className'], $paper['courseCode'] . '  ' . $paper['courseName'], $strength];
         if ($includeSrNo) array_unshift($prefix, ++$number);
         foreach ($rows as $hr) {
             $details = $isDaily ? [$hr['hall'], (int)$hr['count']] : [$hr['fromSeat'], $hr['toSeat'], $hr['hall']];
-            $ws->row($rowIdx++, 18, array_merge($prefix, $details), $styles);
+            $ws->row(18, array_merge($prefix, $details), $styles);
             $prefix = array_fill(0, $fixed, '');
         }
-        if (count($rows) > 1) {
-            for ($col = 1; $col <= $fixed; $col++) $ws->mergeCells($first, $col, $rowIdx - 1, $col);
-        }
     }
-    $end = max($start, $rowIdx - 1);
+    $end = max($start, $ws->next - 1);
     $total = array_fill(0, $totalCols, '');
     $total[$fixed-2] = 'TOTAL';
     foreach ($isDaily ? [$fixed, $totalCols] : [$fixed] as $col) {
-        $letter = xlsxColLetter($col);
+        $letter = chr(64+$col);
         $total[$col-1] = ['formula' => "SUM($letter$start:$letter$end)"];
     }
-    $ws->row($rowIdx, 22, $total, 21);
+    $ws->row(22, $total, 21);
     return xlsxBuildWorkbook([$ws]);
 }
-
-/* -------------------------------------------------------------------------- */
-/* Pure-PHP Class Hall Excel Parser (for dropping BCS HALL.xlsx into Jumbo)   */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Parses an already-generated class hall .xlsx file (like BCS HALL.xlsx)
- * into a summary PaperRecord for the Jumbo/Daily Report builder.
- *
- * @return array<string, mixed>
- */
-function xlsxParseClassFile(string $binary, string $fileName): array
-{
+function xlsxParseClassFile(string $binary, string $fileName): array {
     $zip = pureZipRead($binary);
     if (empty($zip)) {
         throw new RuntimeException('Could not read Excel archive: ' . $fileName);
     }
-
     $text = static function ($node): string {
         if (isset($node->t)) return (string)$node->t;
         $value = '';
@@ -565,37 +295,33 @@ function xlsxParseClassFile(string $binary, string $fileName): array
     $sharedStrings = [];
     $sst = @simplexml_load_string($zip['xl/sharedStrings.xml'] ?? '');
     if ($sst !== false) foreach ($sst->si as $si) $sharedStrings[] = $text($si);
-
     $sheets = preg_grep('#^xl/worksheets/sheet\d+\.xml$#', array_keys($zip));
     if (!$sheets) throw new RuntimeException('No worksheet found in Excel file: ' . $fileName);
     $wsXml = @simplexml_load_string($zip['xl/worksheets/sheet1.xml'] ?? $zip[reset($sheets)]);
     if ($wsXml === false) throw new RuntimeException('Invalid worksheet XML in: ' . $fileName);
-
     $className = (string) preg_replace('/\.xlsx?$/i', '', $fileName);
     $courseCode = '';
     $courseName = '';
     $date = '30 October 2026';
     $time = '10:00 AM to 11.00 AM';
-
     $summaryRows = [];
     $hall = '';
     $index = -1;
     foreach ($wsXml->sheetData->row as $row) {
         $cells = [];
+        $i = -1;
         foreach ($row->c as $c) {
-            $col = isset($c['r']) ? xlsxColIndexFromRef((string)$c['r']) : count($cells) + 1;
-            if ($col !== 1 && $col !== 4) {
-                $cells[$col] = '';
-                continue;
-            }
+            ++$i;
+            $col = isset($c['r']) ? rtrim(strtoupper((string)$c['r']),'0123456789') : chr(65+$i);
+            if ($col !== 'A' && $col !== 'D') continue;
             $cells[$col] = trim(match ((string)$c['t']) {
                 's' => $sharedStrings[(int)$c->v] ?? '',
                 'inlineStr' => $text($c->is),
                 default => (string)$c->v,
             });
         }
-        $first = $cells[1] ?? '';
-        $seat = $cells[4] ?? '';
+        $first = $cells['A'] ?? '';
+        $seat = $cells['D'] ?? '';
         if (preg_match('/^Hall\s*No\.?\s*(.*)/i', $first, $m)) {
             $hall = trim($m[1]);
             $index = count($summaryRows);
@@ -612,23 +338,8 @@ function xlsxParseClassFile(string $binary, string $fileName): array
             $summaryRows[$index]['count']++;
         }
     }
-    $total = array_sum(array_column($summaryRows, 'count'));
-    return [
-        'id' => 'xlsx-' . (int) (microtime(true) * 1000) . '-' . bin2hex(random_bytes(3)),
-        'fileName' => $fileName,
-        'className' => $className,
-        'courseCode' => $courseCode !== '' ? $courseCode : 'IMPORTED',
-        'courseName' => $courseName !== '' ? $courseName : $fileName,
-        'examTitle' => 'End Semester Examination (UG) October/ November-2026',
-        'semesterLine' => 'First Year Semester I (Regular)',
-        'sessionName' => 'Morning Session',
-        'date' => $date,
-        'time' => $time,
-        'facultyLines' => SCIENCE_FACULTY_LINES,
-        'students' => [],
-        'assignments' => [],
-        'includedInJumbo' => true,
-        'strengthOverride' => $total,
-        'summaryRows' => $summaryRows,
-    ];
+    $id = 'xlsx-'.(int)(microtime(true)*1000).'-'.bin2hex(random_bytes(3));
+    $strengthOverride = array_sum(array_column($summaryRows,'count'));
+    return compact('id','fileName','className','date','time','summaryRows','strengthOverride')
+        + ['courseCode'=>$courseCode !== '' ? $courseCode : 'IMPORTED','courseName'=>$courseName !== '' ? $courseName : $fileName] + PAPER_DEFAULTS;
 }
