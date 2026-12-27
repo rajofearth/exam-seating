@@ -46,85 +46,47 @@ function defaultAppState(): array
 function &getAppState(): array
 {
     ensureSession();
-    if (!isset($_SESSION['deogiri_state']) || !is_array($_SESSION['deogiri_state'])) {
-        $_SESSION['deogiri_state'] = defaultAppState();
-    } else {
-        // Ensure any newly introduced keys exist
-        foreach (defaultAppState() as $k => $v) {
-            if (!array_key_exists($k, $_SESSION['deogiri_state'])) {
-                $_SESSION['deogiri_state'][$k] = $v;
-            }
-        }
-    }
+    if (!is_array($_SESSION['deogiri_state'] ?? null)) $_SESSION['deogiri_state'] = [];
+    $_SESSION['deogiri_state'] += defaultAppState();
     return $_SESSION['deogiri_state'];
 }
 
-/**
- * Computes derived view helpers from state + hallsMaster.
- *
- * @param array<string, mixed> $state
- * @param array<int, array{name:string, capacity:int, wing:string}> $hallsMaster
- * @return array<string, mixed>
- */
-function deriveViewContext(array $state, array $hallsMaster): array
-{
+function editablePapers(array $papers): array {
+    return array_filter($papers, static fn($p) => !empty($p['students']));
+}
+
+function findPaperIndex(array $state, string $id): ?int {
+    foreach ($state['papers'] as $idx => $paper) if ($paper['id'] === $id) return $idx;
+    return null;
+}
+
+function getActivePaperIndex(array $state, ?array $editable = null): ?int {
+    $editable ??= editablePapers($state['papers']);
+    $id = $state['activePaperId'];
+    if ($id === 'all' && count($editable) > 1) return null;
+    return findPaperIndex($state, $id) ?? array_key_first($editable);
+}
+
+function deriveViewContext(array $state, array $hallsMaster): array {
     $papers = $state['papers'];
-    $editablePapers = array_values(array_filter(
-        $papers,
-        static fn (array $p): bool => !empty($p['students'])
-    ));
-
-    $activePaperId = (string) ($state['activePaperId'] ?? 'all');
-    $isAllSelected = ($activePaperId === 'all' && count($editablePapers) > 1);
-
-    $activePaper = null;
-    if (!$isAllSelected) {
-        foreach ($papers as $p) {
-            if (($p['id'] ?? '') === $activePaperId) {
-                $activePaper = $p;
-                break;
-            }
-        }
-        if ($activePaper === null && count($editablePapers) > 0) {
-            $activePaper = $editablePapers[0];
-        }
-    }
-
+    $editable = editablePapers($papers);
+    $activePaper = $papers[getActivePaperIndex($state, $editable) ?? -1] ?? null;
+    $editablePapers = array_values($editable);
+    $isAllSelected = $state['activePaperId'] === 'all' && count($editable) > 1;
     $occupancyMap = buildOccupancyMap($papers);
     $roomBenchViews = buildRoomBenchViews($papers, $hallsMaster);
 
-    $totalStudentsAll = 0;
-    $totalSeatedAll = 0;
-    $pendingPapersCount = 0;
-    foreach ($editablePapers as $p) {
-        $stCount = count($p['students']);
-        $seated = 0;
-        foreach ($p['assignments'] ?? [] as $a) {
-            $seated += (int) ($a['count'] ?? 0);
-        }
-        $totalStudentsAll += $stCount;
-        $totalSeatedAll += $seated;
-        if ($seated < $stCount) {
-            $pendingPapersCount++;
-        }
-    }
-
-    $assignedSum = 0;
-    $remainingCount = 0;
-    if ($activePaper !== null) {
-        foreach ($activePaper['assignments'] ?? [] as $a) {
-            $assignedSum += (int) ($a['count'] ?? 0);
-        }
-        $remainingCount = count($activePaper['students'] ?? []) - $assignedSum;
-    }
-
-    $jumboSelectedCount = 0;
+    $totalStudentsAll = $totalSeatedAll = $pendingPapersCount = $jumboSelectedCount = 0;
     foreach ($papers as $p) {
-        if (!empty($p['includedInJumbo'])) {
-            $jumboSelectedCount += getPaperStrength($p);
-        }
+        if (!empty($p['includedInJumbo'])) $jumboSelectedCount += getPaperStrength($p);
+        if (empty($p['students'])) continue;
+        $totalStudentsAll += count($p['students']);
+        $seated = seatedCount($p);
+        $totalSeatedAll += $seated;
+        if ($seated < count($p['students'])) $pendingPapersCount++;
     }
-
+    $assignedSum = seatedCount($activePaper ?? []);
+    $remainingCount = count($activePaper['students'] ?? []) - $assignedSum;
     $perspective = (string) ($state['perspective'] ?? 'attendance');
     $canExportClass = $perspective === 'benches'
         ? count($roomBenchViews) > 0
@@ -132,20 +94,22 @@ function deriveViewContext(array $state, array $hallsMaster): array
             ? $totalSeatedAll > 0
             : ($activePaper !== null && !empty($activePaper['assignments'])));
 
-    return [
-        'papers' => $papers,
-        'hallsMaster' => $hallsMaster,
-        'editablePapers' => $editablePapers,
-        'isAllSelected' => $isAllSelected,
-        'activePaper' => $activePaper,
-        'occupancyMap' => $occupancyMap,
-        'roomBenchViews' => $roomBenchViews,
-        'totalStudentsAll' => $totalStudentsAll,
-        'totalSeatedAll' => $totalSeatedAll,
-        'pendingPapersCount' => $pendingPapersCount,
-        'assignedSum' => $assignedSum,
-        'remainingCount' => $remainingCount,
-        'jumboSelectedCount' => $jumboSelectedCount,
-        'canExportClass' => $canExportClass,
+    return compact(
+        'papers', 'hallsMaster', 'editablePapers', 'isAllSelected', 'activePaper',
+        'occupancyMap', 'roomBenchViews', 'totalStudentsAll', 'totalSeatedAll',
+        'pendingPapersCount', 'assignedSum', 'remainingCount', 'jumboSelectedCount', 'canExportClass'
+    );
+}
+
+function reportOptions(array $state, string $kind): array {
+    $sessionName = $state['jumboSessionName'];
+    $date = $state['jumboDate'];
+    $time = $state['jumboTime'];
+    return compact('sessionName', 'date', 'time') + [
+        'mode' => $kind === 'daily' ? 'daily-report' : 'seating-plan',
+        'sessionLine' => "$sessionName     Date : $date          Time : $time",
+        'includeSrNo' => !empty($state['includeSrNo']),
+        'semesterLine' => $state['jumboSemesterLine'],
+        'facultyLines' => getFacultyLines($state['jumboFaculty']),
     ];
 }

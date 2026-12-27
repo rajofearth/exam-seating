@@ -85,6 +85,15 @@ assertEq(getPaperSummaryRows($unassigned), [
     ['fromSeat' => 'URWBIT261001', 'toSeat' => 'URWBIT261067', 'hall' => 'Unassigned', 'count' => 2],
 ], 'Unassigned class stays visible');
 
+// Exercise text operators independently of the private fixtures.
+$stream = 'q 1 0 0 1 7 11 cm BT /F1 10 Tf 12 TL 3 5 Td [(one) -200 (two)] TJ T* <4142> Tj ET Q';
+$runs = pdfExtractTextItems($stream, []);
+assertEq(array_column($runs, 'str'), ['one two', 'AB'], 'Mixed literal and hex text runs');
+assertEq(array_column($runs, 'y'), [16.0, 4.0], 'Line spacing and graphics transforms');
+assertEq(pdfWidths('/W [1 [300 350] 5 6 400]'), [1=>300.0, 2=>350.0, 5=>400.0, 6=>400.0], 'CID width lists and ranges');
+[$map, $wide] = pdfUnicodeMap('2 beginbfrange <0001> <0002> <0041> <0003> <0004> [<0043> <0044>] endbfrange');
+assertTrue($wide && array_values($map) === ['A','B','C','D'], 'Unicode ranges and explicit lists');
+
 // 4. Parse ALL 10 real sample PDFs
 $expectedCounts = [
     '01_BSC_Chemistry_301.pdf' => 301,
@@ -109,6 +118,16 @@ if (is_dir($sampleDir)) {
         assertEq(count($parsed['students']), $expectedCount, "PDF $file parses $expectedCount students (got class={$parsed['className']}, code={$parsed['courseCode']})");
     }
 }
+
+// Reimporting a paper must use the source fields and a fresh identity.
+$source = parseAttendancePdf('%PDF-test', 'paper.pdf');
+$edited = ['className' => 'Edited', 'assignments' => [['count' => 1]], 'includedInJumbo' => false] + $source;
+$again = parseAttendancePdf('%PDF-test', 'paper.pdf', [$edited]);
+assertTrue($again['id'] !== $source['id'], 'Reimport creates a new paper');
+unset($source['id'], $again['id']);
+assertTrue($again == $source, 'Reimport resets edits, assignments and inclusion');
+$changed = parseAttendancePdf('%PDF-changed', 'paper.pdf', [$edited]);
+assertTrue($changed['_source'] !== $source['_source'], 'Changed file with same name invalidates cache');
 
 // 5. Parse real BCS HALL.xlsx fixture
 $bcsXlsxPath = $root . '/sample-data/BCS HALL.xlsx';

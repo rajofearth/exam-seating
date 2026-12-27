@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/data.php';
 
+const PAPER_FIELDS = ['className', 'courseCode', 'courseName', 'semesterLine', 'date', 'time'];
+
 /**
  * Pure PHP PDF attendance-sheet parser for Deogiri College PDFs.
  * Supports FlateDecode streams, ASCII hex/literal strings, CID fonts with ToUnicode CMaps,
@@ -11,95 +13,57 @@ require_once __DIR__ . '/data.php';
  *
  * @return array<string, mixed>
  */
-function parseAttendancePdf(string $binary, string $fileName): array
+function parseAttendancePdf(string $binary, string $fileName, array $papers = [], bool $trustedSample = false): array
 {
-    $objects = pdfExtractObjects($binary);
-    $pageIds = pdfCollectPageIds($objects);
-
-    $allLines = [];
-    foreach ($pageIds as $pageId) {
-        if (!isset($objects[$pageId])) {
-            continue;
-        }
-        $pageDict = $objects[$pageId]['dict'];
-        $fontCmaps = pdfLoadPageFontCmaps($pageDict, $objects);
-        $contentStreams = pdfLoadPageContentStreams($pageDict, $objects);
-        $combinedStream = implode("\n", $contentStreams);
-        if ($combinedStream === '') {
-            continue;
-        }
-        $items = pdfExtractTextItems($combinedStream, $fontCmaps);
-        $lines = pdfItemsToLines($items);
-        foreach ($lines as $line) {
-            $allLines[] = $line;
+    // Only reuse the original import, never edited fields, room assignments or IDs.
+    $id = 'pdf-' . bin2hex(random_bytes(12));
+    $key = hash($trustedSample ? 'xxh128' : 'sha512', $binary);
+    foreach ($papers as $paper) {
+        if (($paper['_source'] ?? null) === $key && $paper['fileName'] === $fileName) {
+            return ['id' => $id, 'assignments' => [], 'includedInJumbo' => true]
+                + $paper['_original'] + $paper;
         }
     }
-
-    // Fallback if page tree was non-standard: scan FlateDecode streams directly
-    if (count($allLines) === 0) {
-        $fallbackItems = [];
+    $objects = pdfExtractObjects($binary);
+    $allLines = $fonts = [];
+    foreach (pdfCollectPageIds($objects) as $pageId) {
+        $page = $objects[$pageId]['dict'];
+        $streams = [];
+        foreach (pdfRefs($page, 'Contents') as $ref) $streams[] = $objects[$ref]['stream'] ?? '';
+        $items = pdfExtractTextItems(implode("\n", $streams), pdfFonts($page, $objects, $fonts));
+        array_push($allLines, ...pdfItemsToLines($items));
+    }
+    if (!$allLines) {
+        $items = [];
         foreach ($objects as $obj) {
-            if ($obj['stream'] !== null && strpos($obj['stream'], 'BT') !== false) {
-                $chunk = pdfExtractTextItems($obj['stream'], []);
-                foreach ($chunk as $item) {
-                    $fallbackItems[] = $item;
-                }
-            }
+            if (str_contains($obj['stream'] ?? '', 'BT')) array_push($items, ...pdfExtractTextItems($obj['stream'], []));
         }
-        $allLines = pdfItemsToLines($fallbackItems);
+        $allLines = pdfItemsToLines($items);
     }
 
     $headerBlob = implode("\n", array_slice($allLines, 0, 15));
 
-    $rawDate = '30-10-2026';
-    if (preg_match('/Date:\s*([0-9A-Za-z\-\/. ]+?)(?=\s+Time:|\n|$)/i', $headerBlob, $m)) {
-        $rawDate = trim($m[1]);
-    }
-
-    $rawTime = '10:00 AM to 11.00 AM';
-    if (preg_match('/Time:\s*([0-9.: ]+(?:AM|PM)\s+To\s+[0-9.: ]+(?:AM|PM))/i', $headerBlob, $m)) {
-        $rawTime = trim((string) preg_replace('/\bTo\b/i', 'to', $m[1]));
-    }
-
-    $courseCode = 'DSC-1/COURSE/101';
-    if (preg_match('/Course Code:\s*([^\n]+?)(?=\s+Course Name:|\n|$)/i', $headerBlob, $m)) {
-        $courseCode = trim($m[1]);
-    }
-
-    $courseName = 'Subject Paper';
-    if (preg_match('/Course Name:\s*([^\n]+)/i', $headerBlob, $m)) {
-        $courseName = trim($m[1]);
-    }
-
+    $field = static fn(string $pattern, string $default) =>
+        preg_match($pattern, $headerBlob, $m) ? trim($m[1]) : $default;
+    $rawDate = $field('~Date:\s*([0-9A-Za-z/ .-]+?)(?=\s+Time:|\n|$)~i', '30-10-2026');
+    $rawTime = $field('/Time:\s*([0-9.: ]+(?:AM|PM)\s+To\s+[0-9.: ]+(?:AM|PM))/i', '10:00 AM to 11.00 AM');
+    $rawTime = preg_replace('/\bTo\b/i', 'to', $rawTime);
+    $courseCode = $field('/Course Code:\s*([^\n]+?)(?=\s+Course Name:|\n|$)/i', 'DSC-1/COURSE/101');
+    $courseName = $field('/Course Name:\s*([^\n]+)/i', 'Subject Paper');
     $className = pdfInferClassName($headerBlob, $fileName);
     $semesterLine = pdfInferSemesterLine($headerBlob);
-    $isAfternoon = (bool) preg_match('/12\.\d+\s*PM|12:\d+\s*PM|[1-5]\.\d+\s*PM|[1-5]:\d+\s*PM/i', $rawTime);
-
-    $studentRegex = '/^(\d{1,4})\s+(\d{7,14})\s+(.+?)\s+([A-Z]{2,}[A-Z0-9]{4,})$/';
-    $seenSeats = [];
+    $isAfternoon = preg_match('/(?:12|[1-5])[.:]\d+\s*PM/i', $rawTime);
     $students = [];
-
     foreach ($allLines as $line) {
-        if (!preg_match($studentRegex, $line, $m)) {
-            continue;
-        }
-        $seatNo = trim($m[4]);
-        if (isset($seenSeats[$seatNo])) {
-            continue;
-        }
-        $seenSeats[$seatNo] = true;
-        $students[] = [
-            'sr' => (int) $m[1],
-            'prn' => trim($m[2]),
-            'name' => trim($m[3]),
-            'seatNo' => $seatNo,
-        ];
+        if (!preg_match('/^(\d{1,4})\s+(\d{7,14})\s+(.+?)\s+([A-Z]{2,}[A-Z0-9]{4,})$/', $line, $m)) continue;
+        $students[$m[4]] ??= ['sr' => (int)$m[1], 'prn' => $m[2], 'name' => trim($m[3]), 'seatNo' => $m[4]];
     }
-
+    $students = array_values($students);
     $isArtsOrComm = (bool) preg_match('/\b(B\.A\.|B\.Com|BBA|BCA\s*M|BFSI|Music|Theatre)\b/i', $className);
 
-    return [
-        'id' => 'pdf-' . (int) (microtime(true) * 1000) . '-' . bin2hex(random_bytes(3)),
+    $paper = [
+        'id' => $id,
+        '_source' => $key,
         'fileName' => $fileName,
         'className' => $className,
         'courseCode' => $courseCode,
@@ -114,418 +78,137 @@ function parseAttendancePdf(string $binary, string $fileName): array
         'assignments' => [],
         'includedInJumbo' => true,
     ];
+    $paper['_original'] = array_intersect_key($paper, array_flip(PAPER_FIELDS));
+    return $paper;
 }
 
-/**
- * Extracts all indirect objects and decompresses FlateDecode streams.
- *
- * @return array<int, array{dict:string, stream:?string}>
- */
-function pdfExtractObjects(string $binary): array
-{
+function pdfExtractObjects(string $binary): array {
     $objects = [];
-    if (!preg_match_all('/(\d+)\s+\d+\s+obj\b(.*?)endobj/s', $binary, $matches, PREG_SET_ORDER)) {
-        return $objects;
-    }
-
-    foreach ($matches as $m) {
-        $id = (int) $m[1];
-        $body = $m[2];
+    preg_match_all('/(\d+)\s+\d+\s+obj\b(.*?)endobj/s', $binary, $matches, PREG_SET_ORDER);
+    foreach ($matches as [, $id, $body]) {
         $dict = $body;
-        $decodedStream = null;
-
-        $streamPos = strpos($body, 'stream');
-        if ($streamPos !== false) {
-            $dict = substr($body, 0, $streamPos);
-            $afterStream = $streamPos + 6;
-            if (substr($body, $afterStream, 2) === "\r\n") {
-                $afterStream += 2;
-            } elseif (isset($body[$afterStream]) && ($body[$afterStream] === "\n" || $body[$afterStream] === "\r")) {
-                $afterStream += 1;
-            }
-            $endStreamPos = strrpos($body, 'endstream');
-            if ($endStreamPos !== false && $endStreamPos > $afterStream) {
-                $rawStream = substr($body, $afterStream, $endStreamPos - $afterStream);
-                if (preg_match('/\/Length\s+(\d+)\b/', $dict, $lm)) {
-                    $declaredLen = (int) $lm[1];
-                    if ($declaredLen > 0 && $declaredLen <= strlen($rawStream)) {
-                        $exact = substr($rawStream, 0, $declaredLen);
-                    } else {
-                        $exact = (string) preg_replace('/\r?\n$/', '', $rawStream);
-                    }
-                } else {
-                    $exact = (string) preg_replace('/\r?\n$/', '', $rawStream);
-                }
-
-                if (stripos($dict, '/FlateDecode') !== false || stripos($dict, '/Fl') !== false) {
-                    $inflated = @gzuncompress($exact);
-                    if ($inflated === false) {
-                        $inflated = @gzinflate($exact);
-                    }
-                    if ($inflated === false) {
-                        $alt = (string) preg_replace('/\r?\n$/', '', $rawStream);
-                        $inflated = @gzuncompress($alt);
-                        if ($inflated === false) {
-                            $inflated = @gzinflate($alt);
-                        }
-                    }
-                    $decodedStream = $inflated !== false ? $inflated : $exact;
-                } else {
-                    $decodedStream = $exact;
-                }
+        $stream = null;
+        $start = strpos($body, 'stream');
+        $end = strrpos($body, 'endstream');
+        if ($start !== false && $end > $start + 6) {
+            $dict = substr($body, 0, $start);
+            $start += 6;
+            if ($body[$start] === "\r") $start++;
+            if ($body[$start] === "\n") $start++;
+            $raw = substr($body, $start, $end - $start);
+            // A final newline may be compressed data, so prefer the declared byte count.
+            $len = preg_match('~/Length\s+(\d+)\b~', $dict, $m) ? (int)$m[1] : 0;
+            $stream = $len && $len <= strlen($raw) ? substr($raw, 0, $len) : preg_replace('/\r?\n$/', '', $raw);
+            if (stripos($dict, '/Fl') !== false) {
+                $stream = @zlib_decode($stream) ?: @zlib_decode($raw) ?: $stream;
             }
         }
-
-        $objects[$id] = [
-            'dict' => $dict,
-            'stream' => $decodedStream,
-        ];
+        $objects[(int)$id] = compact('dict', 'stream');
     }
-
     return $objects;
 }
 
-/**
- * Returns ordered list of /Type /Page object IDs following /Pages /Kids tree.
- *
- * @param array<int, array{dict:string, stream:?string}> $objects
- * @return array<int, int>
- */
-function pdfCollectPageIds(array $objects): array
-{
-    $rootPagesId = null;
-    foreach ($objects as $id => $obj) {
-        if (preg_match('/\/Type\s*\/Catalog\b/', $obj['dict']) && preg_match('/\/Pages\s+(\d+)\s+\d+\s+R/', $obj['dict'], $m)) {
-            $rootPagesId = (int) $m[1];
-            break;
-        }
-    }
-
-    if ($rootPagesId === null) {
-        foreach ($objects as $id => $obj) {
-            if (preg_match('/\/Type\s*\/Pages\b/', $obj['dict']) && !preg_match('/\/Parent\s+\d+/', $obj['dict'])) {
-                $rootPagesId = $id;
-                break;
-            }
-        }
-    }
-
-    $pages = [];
-    if ($rootPagesId !== null) {
-        $visited = [];
-        pdfWalkPagesTree($rootPagesId, $objects, $pages, $visited);
-    }
-
-    if (count($pages) === 0) {
-        foreach ($objects as $id => $obj) {
-            if (preg_match('/\/Type\s*\/Page\b(?!s)/', $obj['dict'])) {
-                $pages[] = $id;
-            }
-        }
-    }
-
-    return $pages;
+// A PDF reference may be a single object or an ordered array of objects.
+function pdfRefs(string $dict, string $field): array {
+    if (!preg_match("~/{$field}\s*(\[[^]]*]|\d+\s+\d+\s+R)~", $dict, $m)) return [];
+    preg_match_all('/(\d+)\s+\d+\s+R/', $m[1], $refs);
+    return $refs[1];
 }
 
-/**
- * @param array<int, array{dict:string, stream:?string}> $objects
- * @param array<int, int> $pages
- * @param array<int, bool> $visited
- */
-function pdfWalkPagesTree(int $nodeId, array $objects, array &$pages, array &$visited): void
-{
-    if (isset($visited[$nodeId]) || !isset($objects[$nodeId])) {
-        return;
+function pdfCollectPageIds(array $objects): array {
+    $pages = $seen = $fallback = [];
+    $catalog = $root = null;
+    foreach ($objects as $id => ['dict' => $dict]) {
+        if (preg_match('~/Type\s*/Page\b~', $dict)) $fallback[] = $id;
+        elseif (preg_match('~/Type\s*/Catalog\b~', $dict)) $catalog = pdfRefs($dict, 'Pages')[0] ?? null;
+        elseif (preg_match('~/Type\s*/Pages\b~', $dict) && !str_contains($dict, '/Parent')) $root ??= $id;
     }
-    $visited[$nodeId] = true;
-    $dict = $objects[$nodeId]['dict'];
-
-    if (preg_match('/\/Type\s*\/Page\b(?!s)/', $dict)) {
-        $pages[] = $nodeId;
-        return;
+    if ($catalog === null && $root === null) return $fallback;
+    $stack = [$catalog ?? $root];
+    while ($stack) {
+        $id = array_pop($stack);
+        if (!isset($objects[$id]) || isset($seen[$id])) continue;
+        $seen[$id] = true;
+        $dict = $objects[$id]['dict'];
+        if (preg_match('~/Type\s*/Page\b~', $dict)) $pages[] = $id;
+        else array_push($stack, ...array_reverse(pdfRefs($dict, 'Kids')));
     }
-
-    if (preg_match('/\/Kids\s*\[(.*?)\]/s', $dict, $m)) {
-        if (preg_match_all('/(\d+)\s+\d+\s+R/', $m[1], $kids)) {
-            foreach ($kids[1] as $kidId) {
-                pdfWalkPagesTree((int) $kidId, $objects, $pages, $visited);
-            }
-        }
-    }
+    return $pages ?: $fallback;
 }
 
-/**
- * Resolves a page's /Resources /Font entries into ToUnicode lookup maps.
- *
- * @param array<int, array{dict:string, stream:?string}> $objects
- * @return array<string, array{map:array<int,string>, twoByte:bool}>
- */
-function pdfLoadPageFontCmaps(string $pageDict, array $objects): array
-{
+function pdfFonts(string $page, array $objects, array &$cache): array {
     $fonts = [];
-    $fontDictStr = '';
-
-    if (preg_match('/\/Resources\s+(\d+)\s+\d+\s+R/', $pageDict, $rm) && isset($objects[(int) $rm[1]])) {
-        $resources = $objects[(int) $rm[1]]['dict'];
-    } else {
-        $resources = $pageDict;
-    }
-
-    if (preg_match('/\/Font\s*<<(.*?)>>/s', $resources, $fm)) {
-        $fontDictStr = $fm[1];
-    } elseif (preg_match('/\/Font\s+(\d+)\s+\d+\s+R/', $resources, $fm) && isset($objects[(int) $fm[1]])) {
-        $fontDictStr = $objects[(int) $fm[1]]['dict'];
-    }
-
-    if ($fontDictStr === '') {
-        return $fonts;
-    }
-
-    if (preg_match_all('/\/([A-Za-z0-9_.\-+]+)\s+(\d+)\s+\d+\s+R/', $fontDictStr, $refs, PREG_SET_ORDER)) {
-        foreach ($refs as $ref) {
-            $fontKey = $ref[1];
-            $fontObjId = (int) $ref[2];
-            if (!isset($objects[$fontObjId])) {
-                continue;
-            }
-            $fontDict = $objects[$fontObjId]['dict'];
-            $isTwoByte = stripos($fontDict, '/Identity-H') !== false || stripos($fontDict, '/Type0') !== false;
-            $map = [];
-            $widths = [];
-            $defaultWidth = 500.0;
-
-            if (preg_match('/\/ToUnicode\s+(\d+)\s+\d+\s+R/', $fontDict, $tu)) {
-                $tuId = (int) $tu[1];
-                if (isset($objects[$tuId]['stream']) && $objects[$tuId]['stream'] !== null) {
-                    $map = pdfParseToUnicodeCmap($objects[$tuId]['stream']);
-                    $isTwoByte = $map['_twoByte'] ?? $isTwoByte;
-                    unset($map['_twoByte']);
-                }
-            }
-
-            if (preg_match('/\/DescendantFonts\s*\[\s*(\d+)\s+\d+\s+R/', $fontDict, $df)) {
-                $dfId = (int) $df[1];
-                if (isset($objects[$dfId]['dict'])) {
-                    $dfDict = $objects[$dfId]['dict'];
-                    if (preg_match('/\/DW\s+(-?\d+(?:\.\d+)?)/', $dfDict, $dwm)) {
-                        $defaultWidth = (float) $dwm[1];
-                    }
-                    $widths = pdfParseCidWidths($dfDict);
-                }
-            }
-
-            $fonts[$fontKey] = [
-                'map' => $map,
-                'twoByte' => $isTwoByte,
-                'widths' => $widths,
-                'defaultWidth' => $defaultWidth,
-            ];
+    $resources = $objects[pdfRefs($page, 'Resources')[0] ?? -1]['dict'] ?? $page;
+    $dict = preg_match('~/Font\s*<<(.*?)>>~s', $resources, $m)
+        ? $m[1] : ($objects[pdfRefs($resources, 'Font')[0] ?? -1]['dict'] ?? '');
+    preg_match_all('~/([\w.+-]+)\s+(\d+)\s+\d+\s+R~', $dict, $refs, PREG_SET_ORDER);
+    foreach ($refs as [, $name, $id]) {
+        if (!isset($objects[$id])) continue;
+        if (!isset($cache[$id])) {
+            $font = $objects[$id]['dict'];
+            $cid = $objects[pdfRefs($font, 'DescendantFonts')[0] ?? -1]['dict'] ?? '';
+            $cmap = $objects[pdfRefs($font, 'ToUnicode')[0] ?? -1]['stream'] ?? '';
+            $defaultWidth = preg_match('~/DW\s+(-?[\d.]+)~', $cid, $m) ? (float)$m[1] : 500;
+            $widths = pdfWidths($cid);
+            [$map, $twoByte] = pdfUnicodeMap($cmap);
+            if (!$cmap) $twoByte = (bool)preg_match('~/(Identity-H|Type0)~i', $font);
+            $cache[$id] = compact('map', 'twoByte', 'widths', 'defaultWidth');
         }
+        $fonts[$name] = $cache[$id];
     }
-
     return $fonts;
 }
 
-/**
- * Parses CIDFont /W width array into [cid => widthIn1000Units].
- *
- * @return array<int, float>
- */
-function pdfParseCidWidths(string $dfDict): array
-{
+function pdfWidths(string $cid): array {
+    if (!preg_match('~/W\s*\[((?:[^\[\]]++|\[[^]]*])*)]~', $cid, $m)) return [];
+    preg_match_all('/(\d+)\s*(?:\[([^]]*)]|(\d+)\s+(-?[\d.]+))/', $m[1], $entries, PREG_SET_ORDER);
     $widths = [];
-    $wPos = strpos($dfDict, '/W');
-    if ($wPos === false) {
-        return $widths;
-    }
-    $openPos = strpos($dfDict, '[', $wPos);
-    if ($openPos === false) {
-        return $widths;
-    }
-    $depth = 0;
-    $len = strlen($dfDict);
-    $endPos = $openPos;
-    for ($i = $openPos; $i < $len; $i++) {
-        if ($dfDict[$i] === '[') {
-            $depth++;
-        } elseif ($dfDict[$i] === ']') {
-            $depth--;
-            if ($depth === 0) {
-                $endPos = $i;
-                break;
-            }
-        }
-    }
-    $inner = substr($dfDict, $openPos + 1, max(0, $endPos - $openPos - 1));
-    if (!preg_match_all('/\[[^\]]*\]|-?\d+(?:\.\d+)?/', $inner, $tokens)) {
-        return $widths;
-    }
-    $toks = $tokens[0];
-    $i = 0;
-    $n = count($toks);
-    while ($i < $n) {
-        if (!is_numeric($toks[$i])) {
-            $i++;
-            continue;
-        }
-        $startCid = (int) $toks[$i++];
-        if ($i >= $n) {
-            break;
-        }
-        if ($toks[$i][0] === '[') {
-            $listStr = trim($toks[$i++], '[]');
-            if (preg_match_all('/-?\d+(?:\.\d+)?/', $listStr, $nums)) {
-                foreach ($nums[0] as $off => $wVal) {
-                    $widths[$startCid + $off] = (float) $wVal;
-                }
-            }
-        } elseif ($i + 1 < $n && is_numeric($toks[$i]) && is_numeric($toks[$i + 1])) {
-            $endCid = (int) $toks[$i++];
-            $wVal = (float) $toks[$i++];
-            for ($c = $startCid; $c <= $endCid && $c - $startCid < 2048; $c++) {
-                $widths[$c] = $wVal;
-            }
+    foreach ($entries as $entry) {
+        $first = (int)$entry[1];
+        if (isset($entry[3])) {
+            $last = min($first + 2047, (int)$entry[3]);
+            for ($i = $first; $i <= $last; $i++) $widths[$i] = (float)$entry[4];
+        } else {
+            preg_match_all('/-?[\d.]+/', $entry[2], $values);
+            foreach ($values[0] as $i => $w) $widths[$first + $i] = (float)$w;
         }
     }
     return $widths;
 }
 
-/**
- * Parses PDF ToUnicode CMap (beginbfchar / beginbfrange).
- *
- * @return array<int|string, mixed>
- */
-function pdfParseToUnicodeCmap(string $cmap): array
-{
+function pdfUtf8(int $cp): string {
+    if ($cp < 128) return chr($cp);
+    if ($cp < 2048) return pack('CC', 192 | ($cp >> 6), 128 | ($cp & 63));
+    if ($cp < 65536) return pack('CCC', 224 | ($cp >> 12), 128 | (($cp >> 6) & 63), 128 | ($cp & 63));
+    return pack('CCCC', 240 | ($cp >> 18), 128 | (($cp >> 12) & 63), 128 | (($cp >> 6) & 63), 128 | ($cp & 63));
+}
+
+function pdfUnicodeMap(string $cmap): array {
     $map = [];
     $twoByte = false;
-
-    // beginbfchar sections
-    if (preg_match_all('/beginbfchar\s*(.*?)\s*endbfchar/s', $cmap, $blocks)) {
-        foreach ($blocks[1] as $block) {
-            if (preg_match_all('/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/', $block, $pairs, PREG_SET_ORDER)) {
-                foreach ($pairs as $p) {
-                    if (strlen($p[1]) >= 4) {
-                        $twoByte = true;
-                    }
-                    $code = (int) hexdec($p[1]);
-                    $map[$code] = pdfHexUtf16ToUtf8($p[2]);
+    preg_match_all('/beginbf(char|range)(.*?)endbf\1/s', $cmap, $blocks, PREG_SET_ORDER);
+    foreach ($blocks as [, $type, $body]) {
+        $range = $type === 'range' ? '<([\da-f]+)>\s*' : '()';
+        preg_match_all('/<([\da-f]+)>\s*' . $range . '(<[\da-f]+>|\[[^]]*])/i', $body, $rows, PREG_SET_ORDER);
+        foreach ($rows as [, $start, $end, $target]) {
+            $twoByte = $twoByte || strlen($start) >= 4;
+            $first = hexdec($start);
+            preg_match_all('/<([\da-f]+)>/i', $target, $dest);
+            if ($end !== '' && $target[0] === '<') {
+                $base = hexdec($dest[1][0]);
+                $last = min(hexdec($end), $first + 4095);
+                for ($i = $first; $i <= $last; $i++) $map[$i] = pdfUtf8($base + $i - $first);
+            } else {
+                foreach ($dest[1] as $offset => $hex) {
+                    $raw = pack('H*', $hex);
+                    $map[$first + $offset] = strlen($raw) < 2 ? $raw : implode('', array_map('pdfUtf8', unpack('n*', $raw)));
                 }
             }
         }
     }
-
-    // beginbfrange sections
-    if (preg_match_all('/beginbfrange\s*(.*?)\s*endbfrange/s', $cmap, $blocks)) {
-        foreach ($blocks[1] as $block) {
-            // Form 1: <start> <end> <dstStart>
-            if (preg_match_all('/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/', $block, $ranges, PREG_SET_ORDER)) {
-                foreach ($ranges as $r) {
-                    if (strlen($r[1]) >= 4) {
-                        $twoByte = true;
-                    }
-                    $start = (int) hexdec($r[1]);
-                    $end = (int) hexdec($r[2]);
-                    $dst = (int) hexdec($r[3]);
-                    $len = min(4096, $end - $start + 1);
-                    for ($i = 0; $i < $len; $i++) {
-                        $map[$start + $i] = pdfCodepointToUtf8($dst + $i);
-                    }
-                }
-            }
-            // Form 2: <start> <end> [<dst1> <dst2> ...]
-            if (preg_match_all('/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[(.*?)\]/s', $block, $arrRanges, PREG_SET_ORDER)) {
-                foreach ($arrRanges as $r) {
-                    if (strlen($r[1]) >= 4) {
-                        $twoByte = true;
-                    }
-                    $start = (int) hexdec($r[1]);
-                    if (preg_match_all('/<([0-9A-Fa-f]+)>/', $r[3], $dsts)) {
-                        foreach ($dsts[1] as $offset => $hexDst) {
-                            $map[$start + $offset] = pdfHexUtf16ToUtf8($hexDst);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    $map['_twoByte'] = $twoByte;
-    return $map;
+    return [$map, $twoByte];
 }
 
-function pdfHexUtf16ToUtf8(string $hex): string
-{
-    $len = strlen($hex);
-    if ($len === 0) {
-        return '';
-    }
-    if ($len % 2 !== 0) {
-        $hex .= '0';
-        $len++;
-    }
-    if ($len >= 4) {
-        $out = '';
-        for ($i = 0; $i < $len; $i += 4) {
-            $cp = (int) hexdec(substr($hex, $i, 4));
-            $out .= pdfCodepointToUtf8($cp);
-        }
-        return $out;
-    }
-    return chr((int) hexdec($hex));
-}
-
-function pdfCodepointToUtf8(int $cp): string
-{
-    if ($cp < 0x80) {
-        return chr($cp);
-    }
-    if ($cp < 0x800) {
-        return chr(0xC0 | ($cp >> 6)) . chr(0x80 | ($cp & 0x3F));
-    }
-    if ($cp < 0x10000) {
-        return chr(0xE0 | ($cp >> 12)) . chr(0x80 | (($cp >> 6) & 0x3F)) . chr(0x80 | ($cp & 0x3F));
-    }
-    return chr(0xF0 | ($cp >> 18))
-        . chr(0x80 | (($cp >> 12) & 0x3F))
-        . chr(0x80 | (($cp >> 6) & 0x3F))
-        . chr(0x80 | ($cp & 0x3F));
-}
-
-/**
- * Loads all content stream text for a single page.
- *
- * @param array<int, array{dict:string, stream:?string}> $objects
- * @return array<int, string>
- */
-function pdfLoadPageContentStreams(string $pageDict, array $objects): array
-{
-    $streams = [];
-    if (preg_match('/\/Contents\s+(\d+)\s+\d+\s+R/', $pageDict, $m)) {
-        $id = (int) $m[1];
-        if (isset($objects[$id]['stream']) && $objects[$id]['stream'] !== null) {
-            $streams[] = $objects[$id]['stream'];
-        }
-    } elseif (preg_match('/\/Contents\s*\[(.*?)\]/s', $pageDict, $m)) {
-        if (preg_match_all('/(\d+)\s+\d+\s+R/', $m[1], $refs)) {
-            foreach ($refs[1] as $idStr) {
-                $id = (int) $idStr;
-                if (isset($objects[$id]['stream']) && $objects[$id]['stream'] !== null) {
-                    $streams[] = $objects[$id]['stream'];
-                }
-            }
-        }
-    }
-    return $streams;
-}
-
-/**
- * Multiplies two 2D PDF affine matrices [a, b, c, d, e, f].
- *
- * @param array{0:float,1:float,2:float,3:float,4:float,5:float} $m1
- * @param array{0:float,1:float,2:float,3:float,4:float,5:float} $m2
- * @return array{0:float,1:float,2:float,3:float,4:float,5:float}
- */
 function pdfMatMul(array $m1, array $m2): array
 {
     return [
@@ -556,14 +239,16 @@ function pdfExtractTextItems(string $stream, array $fontCmaps): array
 
     // Single C-level scan matching only BT...ET blocks, q, Q, and 6-number cm transforms
     $num = '[-+]?(?:\d+\.?\d*|\.\d+)';
-    $outerPattern = '/\bBT\b(.*?)\bET\b|(' . $num . ')\s+(' . $num . ')\s+(' . $num . ')\s+(' . $num . ')\s+(' . $num . ')\s+(' . $num . ')\s+cm\b|\b([qQ])\b/s';
+    $matrix = str_repeat("($num)\s+", 6);
+    $outerPattern = '/\bBT\b(.*?)\bET\b|' . $matrix . 'cm\b|\b([qQ])\b/s';
 
     if (!preg_match_all($outerPattern, $stream, $matches, PREG_SET_ORDER)) {
         return $items;
     }
 
     $btTokenPattern = '/\((?:\\\\.|[^\\\\()])*\)|<[0-9A-Fa-f\s]*>|\/[A-Za-z0-9_.\-+]+|\[|\]|[-+]?(?:\d+\.?\d*|\.\d+)|[A-Za-z\'*"]+/s';
-    $fastBtPattern = '/^\s*(?:\/([A-Za-z0-9_.\-+]+)\s+(' . $num . ')\s+Tf\s+)?(?:(' . $num . ')\s+(' . $num . ')\s+(' . $num . ')\s+(' . $num . ')\s+(' . $num . ')\s+(' . $num . ')\s+Tm\s+)?(?:(' . $num . ')\s+(' . $num . ')\s+Td\s+)?<([0-9A-Fa-f]+)>\s+Tj\s*$/s';
+    // Common browser-generated glyphs use a flipped identity matrix with a horizontal offset.
+    $glyph = '~^\s*/([\w.+-]+)\s+([\d.]+)\s+Tf\s+1 0 0 -1 0 0 Tm\s+(?:([-\d.]+) 0 Td\s+)?<([\da-f]{4})>\s+Tj\s*$~i';
 
     foreach ($matches as $m) {
         if (!empty($m[8])) {
@@ -589,224 +274,88 @@ function pdfExtractTextItems(string $stream, array $fontCmaps): array
             continue;
         }
 
-        // Fast path for single-glyph / single-run BT...ET blocks (no inner tokenization or array allocations)
-        if (preg_match($fastBtPattern, $btBody, $fm)) {
-            if (!empty($fm[1])) {
-                $currentFont = $fm[1];
-                $fontSize = abs((float) $fm[2]);
-            }
-            $tm0 = 1.0; $tm1 = 0.0; $tm2 = 0.0; $tm3 = 1.0; $tm4 = 0.0; $tm5 = 0.0;
-            if (isset($fm[3]) && $fm[3] !== '') {
-                $tm0 = (float) $fm[3]; $tm1 = (float) $fm[4];
-                $tm2 = (float) $fm[5]; $tm3 = (float) $fm[6];
-                $tm4 = (float) $fm[7]; $tm5 = (float) $fm[8];
-            }
-            if (isset($fm[9]) && $fm[9] !== '') {
-                $tx = (float) $fm[9]; $ty = (float) $fm[10];
-                $tm4 += $tx * $tm0 + $ty * $tm2;
-                $tm5 += $tx * $tm1 + $ty * $tm3;
-            }
-            $hex = $fm[11];
-            $fontInfo = $fontCmaps[$currentFont] ?? null;
-            $text = '';
-            $w = 0.0;
-            $fs = $fontSize > 0 ? $fontSize : 10.0;
-            if ($fontInfo !== null && !empty($fontInfo['map']) && $fontInfo['twoByte']) {
-                $map = $fontInfo['map'];
-                $widths = $fontInfo['widths'] ?? [];
-                $dw = $fontInfo['defaultWidth'] ?? 500.0;
-                $hLen = strlen($hex);
-                for ($hi = 0; $hi + 4 <= $hLen; $hi += 4) {
-                    $cid = (int) hexdec(substr($hex, $hi, 4));
-                    if (isset($map[$cid])) {
-                        $text .= $map[$cid];
-                    }
-                    $w += $widths[$cid] ?? $dw;
-                }
-                $w = ($w / 1000.0) * $fs;
-            } else {
-                $decoded = pdfDecodeOperandWithWidth(['type' => 'hex', 'val' => $hex], $fontInfo, $fs);
-                $text = $decoded['text'];
-                $w = $decoded['width'];
-            }
-            if ($text !== '') {
-                $pa = $tm0 * $ctm[0] + $tm1 * $ctm[2];
-                $pb = $tm0 * $ctm[1] + $tm1 * $ctm[3];
-                $px = $tm4 * $ctm[0] + $tm5 * $ctm[2] + $ctm[4];
-                $py = $tm4 * $ctm[1] + $tm5 * $ctm[3] + $ctm[5];
-                $scale = hypot($pa, $pb);
-                $items[] = [
-                    'str' => $text,
-                    'x' => $px,
-                    'y' => $py,
-                    'width' => $w * ($scale > 0 ? $scale : 1.0),
-                ];
-            }
+        if (preg_match($glyph, $btBody, $g) && !empty($fontCmaps[$g[1]]['twoByte']) && !empty($fontCmaps[$g[1]]['map'])) {
+            $currentFont = $g[1];
+            $fontSize = (float)$g[2];
+            $font = $fontCmaps[$currentFont];
+            $cid = hexdec($g[4]);
+            $text = $font['map'][$cid] ?? '';
+            if ($text === '') continue;
+            $dx = (float)$g[3];
+            $width = $font['widths'][$cid] ?? $font['defaultWidth'];
+            $items[] = [
+                'str' => $text, 'x' => $ctm[4] + $dx * $ctm[0], 'y' => $ctm[5] + $dx * $ctm[1],
+                'width' => $width / 1000 * ($fontSize ?: 10) * (hypot($ctm[0], $ctm[1]) ?: 1),
+            ];
             continue;
         }
 
-        $tm = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-        $tlm = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-        $operands = [];
-        $inArray = false;
-        $arrBuf = [];
-
-        if (!preg_match_all($btTokenPattern, $btBody, $tokMatches)) {
-            continue;
-        }
-
-        foreach ($tokMatches[0] as $tok) {
-            $c = $tok[0];
-
-            if ($inArray) {
-                if ($c === ']') {
-                    $operands[] = ['type' => 'arr', 'val' => $arrBuf];
-                    $arrBuf = [];
-                    $inArray = false;
-                } elseif ($c === '(') {
-                    $arrBuf[] = ['type' => 'str', 'val' => pdfUnescapeLiteral(substr($tok, 1, -1))];
-                } elseif ($c === '<') {
-                    $arrBuf[] = ['type' => 'hex', 'val' => (string) preg_replace('/\s+/', '', substr($tok, 1, -1))];
-                } elseif ($c === '-' || $c === '+' || $c === '.' || ($c >= '0' && $c <= '9')) {
-                    $arrBuf[] = ['type' => 'num', 'val' => (float) $tok];
+        $tm = [1, 0, 0, 1, 0, 0];
+        $args = [];
+        preg_match_all($btTokenPattern, $btBody, $tokens);
+        foreach ($tokens[0] as $tok) {
+            if ($tok === '[' || $tok === ']') continue;
+            if (is_numeric($tok) || str_contains('/(<', $tok[0])) {
+                $args[] = $tok;
+                continue;
+            }
+            $n = count($args);
+            $last = $args[$n - 1] ?? '';
+            if ($tok === 'Tf' && $n >= 2) {
+                $currentFont = ltrim($args[$n - 2], '/');
+                $fontSize = abs((float)$last);
+            } elseif ($tok === 'TL') {
+                $leading = (float)$last;
+            } elseif ($tok === 'Tm' && $n >= 6) {
+                $tm = array_map('floatval', array_slice($args, -6));
+            } elseif (($tok === 'Td' || $tok === 'TD') && $n >= 2) {
+                if ($tok === 'TD') $leading = -(float)$last;
+                $tm = pdfMatMul([1, 0, 0, 1, (float)$args[$n - 2], (float)$last], $tm);
+            } elseif (in_array($tok, ['T*', "'", '"'], true)) {
+                $tm = pdfMatMul([1, 0, 0, 1, 0, -$leading], $tm);
+            }
+            if ($n && in_array($tok, ['Tj', 'TJ', "'", '"'], true)) {
+                $font = $fontCmaps[$currentFont] ?? [];
+                $text = '';
+                $units = null;
+                foreach ($tok === 'TJ' ? $args : [$last] as $part) {
+                    if (is_numeric($part)) {
+                        if ($part < -180) $text .= ' ';
+                        continue;
+                    }
+                    $hex = $part[0] === '<';
+                    $value = substr($part, 1, -1);
+                    $raw = $hex ? pack('H*', preg_replace('/\s+/', '', $value)) : pdfUnescapeLiteral($value);
+                    $text .= pdfDecode($raw, $font);
+                    if ($tok !== 'TJ' && $hex && !empty($font['widths'])) {
+                        $units = 0;
+                        foreach (unpack($font['twoByte'] ? 'n*' : 'C*', $raw) as $code) {
+                            $units += $font['widths'][$code] ?? $font['defaultWidth'];
+                        }
+                    }
                 }
-                continue;
+                if ($text !== '') {
+                    [$a, $b, , , $x, $y] = pdfMatMul($tm, $ctm);
+                    $width = ($units === null ? strlen($text) * 0.45 : $units / 1000) * ($fontSize ?: 10) * (hypot($a, $b) ?: 1);
+                    $items[] = ['str' => $text, 'x' => $x, 'y' => $y, 'width' => $width];
+                }
             }
-
-            if ($c === '[') {
-                $inArray = true;
-                $arrBuf = [];
-                continue;
-            }
-            if ($c === '(') {
-                $operands[] = ['type' => 'str', 'val' => pdfUnescapeLiteral(substr($tok, 1, -1))];
-                continue;
-            }
-            if ($c === '<') {
-                $operands[] = ['type' => 'hex', 'val' => (string) preg_replace('/\s+/', '', substr($tok, 1, -1))];
-                continue;
-            }
-            if ($c === '/') {
-                $operands[] = ['type' => 'name', 'val' => substr($tok, 1)];
-                continue;
-            }
-            if ($c === '-' || $c === '+' || $c === '.' || ($c >= '0' && $c <= '9')) {
-                $operands[] = ['type' => 'num', 'val' => (float) $tok];
-                continue;
-            }
-
-            // Operator inside BT...ET
-            $opCount = count($operands);
-            switch ($tok) {
-                case 'Tf':
-                    if ($opCount >= 2) {
-                        $fOp = $operands[$opCount - 2];
-                        $sOp = $operands[$opCount - 1];
-                        if ($fOp['type'] === 'name') {
-                            $currentFont = (string) $fOp['val'];
-                        }
-                        if ($sOp['type'] === 'num') {
-                            $fontSize = abs((float) $sOp['val']);
-                        }
-                    }
-                    break;
-                case 'TL':
-                    if ($opCount > 0 && $operands[$opCount - 1]['type'] === 'num') {
-                        $leading = (float) $operands[$opCount - 1]['val'];
-                    }
-                    break;
-                case 'Tm':
-                    if ($opCount >= 6) {
-                        $tm = [
-                            (float) $operands[$opCount - 6]['val'],
-                            (float) $operands[$opCount - 5]['val'],
-                            (float) $operands[$opCount - 4]['val'],
-                            (float) $operands[$opCount - 3]['val'],
-                            (float) $operands[$opCount - 2]['val'],
-                            (float) $operands[$opCount - 1]['val'],
-                        ];
-                        $tlm = $tm;
-                    }
-                    break;
-                case 'Td':
-                case 'TD':
-                    if ($opCount >= 2) {
-                        $tx = (float) $operands[$opCount - 2]['val'];
-                        $ty = (float) $operands[$opCount - 1]['val'];
-                        if ($tok === 'TD') {
-                            $leading = -$ty;
-                        }
-                        $tlm = pdfMatMul([1.0, 0.0, 0.0, 1.0, $tx, $ty], $tlm);
-                        $tm = $tlm;
-                    }
-                    break;
-                case 'T*':
-                    $tlm = pdfMatMul([1.0, 0.0, 0.0, 1.0, 0.0, -$leading], $tlm);
-                    $tm = $tlm;
-                    break;
-                case 'Tj':
-                case "'":
-                case '"':
-                    if ($opCount > 0) {
-                        if ($tok === "'" || $tok === '"') {
-                            $tlm = pdfMatMul([1.0, 0.0, 0.0, 1.0, 0.0, -$leading], $tlm);
-                            $tm = $tlm;
-                        }
-                        $op = $operands[$opCount - 1];
-                        $fontInfo = $fontCmaps[$currentFont] ?? null;
-                        $decoded = pdfDecodeOperandWithWidth($op, $fontInfo, $fontSize);
-                        if ($decoded['text'] !== '') {
-                            $pos = pdfMatMul($tm, $ctm);
-                            $scale = hypot($pos[0], $pos[1]);
-                            $items[] = [
-                                'str' => $decoded['text'],
-                                'x' => $pos[4],
-                                'y' => $pos[5],
-                                'width' => $decoded['width'] * ($scale > 0 ? $scale : 1.0),
-                            ];
-                        }
-                    }
-                    break;
-                case 'TJ':
-                    if ($opCount > 0) {
-                        $op = $operands[$opCount - 1];
-                        if ($op['type'] === 'arr') {
-                            $text = '';
-                            $fontInfo = $fontCmaps[$currentFont] ?? null;
-                            foreach ($op['val'] as $part) {
-                                if ($part['type'] === 'num') {
-                                    if ($part['val'] < -180) {
-                                        $text .= ' ';
-                                    }
-                                } else {
-                                    $text .= pdfDecodeOperandText($part, $fontInfo);
-                                }
-                            }
-                            if ($text !== '') {
-                                $pos = pdfMatMul($tm, $ctm);
-                                $scale = hypot($pos[0], $pos[1]);
-                                $estWidth = strlen($text) * ($fontSize > 0 ? $fontSize : 10.0) * 0.45 * ($scale > 0 ? $scale : 1.0);
-                                $items[] = [
-                                    'str' => $text,
-                                    'x' => $pos[4],
-                                    'y' => $pos[5],
-                                    'width' => $estWidth,
-                                ];
-                            }
-                        }
-                    }
-                    break;
-            }
-            $operands = [];
+            $args = [];
         }
     }
-
     return $items;
 }
 
-/**
- * Unescapes PDF literal string body (without outer parens).
- */
+function pdfDecode(string $raw, array $font): string {
+    if (empty($font['map'])) return $raw;
+    $wide = $font['twoByte'];
+    $text = '';
+    foreach (unpack($wide ? 'n*' : 'C*', $raw) as $code) {
+        $text .= $font['map'][$code] ?? ($wide ? '' : chr($code));
+    }
+    return $text;
+}
+
 function pdfUnescapeLiteral(string $raw): string
 {
     if (!str_contains($raw, '\\')) {
@@ -829,158 +378,43 @@ function pdfUnescapeLiteral(string $raw): string
     }, $raw);
 }
 
-/**
- * Decodes operand text AND computes exact text width using CID /W metrics when available.
- *
- * @param array{type:string, val:mixed} $op
- * @param array{map:array<int,string>, twoByte:bool, widths?:array<int,float>, defaultWidth?:float}|null $fontInfo
- * @return array{text:string, width:float}
- */
-function pdfDecodeOperandWithWidth(array $op, ?array $fontInfo, float $fontSize): array
-{
-    $fs = $fontSize > 0 ? $fontSize : 10.0;
-    $widths = $fontInfo['widths'] ?? [];
-    $defaultWidth = $fontInfo['defaultWidth'] ?? 500.0;
-    $twoByte = $fontInfo['twoByte'] ?? false;
-    $text = pdfDecodeOperandText($op, $fontInfo);
-
-    if (!empty($widths) && $op['type'] === 'hex') {
-        $hex = (string) $op['val'];
-        if (strlen($hex) % 2 !== 0) {
-            $hex .= '0';
-        }
-        $step = $twoByte ? 4 : 2;
-        $totalUnits = 0.0;
-        $hLen = strlen($hex);
-        for ($i = 0; $i + $step <= $hLen; $i += $step) {
-            $cid = (int) hexdec(substr($hex, $i, $step));
-            $totalUnits += $widths[$cid] ?? $defaultWidth;
-        }
-        return ['text' => $text, 'width' => ($totalUnits / 1000.0) * $fs];
-    }
-
-    return ['text' => $text, 'width' => strlen($text) * $fs * 0.45];
-}
-
-/**
- * @param array{type:string, val:mixed} $op
- * @param array{map:array<int,string>, twoByte:bool}|null $fontInfo
- */
-function pdfDecodeOperandText(array $op, ?array $fontInfo): string
-{
-    $map = $fontInfo['map'] ?? [];
-    $twoByte = $fontInfo['twoByte'] ?? false;
-
-    if ($op['type'] === 'hex') {
-        $hex = (string) $op['val'];
-        if (strlen($hex) % 2 !== 0) {
-            $hex .= '0';
-        }
-        if (!empty($map) && $twoByte) {
-            $out = '';
-            $hLen = strlen($hex);
-            for ($i = 0; $i < $hLen; $i += 4) {
-                $chunk = substr($hex, $i, 4);
-                if (strlen($chunk) < 4) {
-                    break;
-                }
-                $code = (int) hexdec($chunk);
-                $out .= $map[$code] ?? '';
-            }
-            return $out;
-        }
-        $raw = @hex2bin($hex);
-        if ($raw === false) {
-            return '';
-        }
-        if (!empty($map)) {
-            $out = '';
-            $rLen = strlen($raw);
-            for ($i = 0; $i < $rLen; $i++) {
-                $code = ord($raw[$i]);
-                $out .= $map[$code] ?? $raw[$i];
-            }
-            return $out;
-        }
-        return $raw;
-    }
-
-    if ($op['type'] === 'str') {
-        $raw = (string) $op['val'];
-        if (!empty($map)) {
-            $out = '';
-            $rLen = strlen($raw);
-            if ($twoByte && $rLen >= 2) {
-                for ($i = 0; $i < $rLen; $i += 2) {
-                    $code = (ord($raw[$i]) << 8) | ord($raw[$i + 1]);
-                    $out .= $map[$code] ?? '';
-                }
-                return $out;
-            }
-            for ($i = 0; $i < $rLen; $i++) {
-                $code = ord($raw[$i]);
-                $out .= $map[$code] ?? $raw[$i];
-            }
-            return $out;
-        }
-        return $raw;
-    }
-
-    return '';
-}
-
-/**
- * Groups positioned PDF text items into clean horizontal lines.
- * Handles both normal word runs and per-character split pages.
- *
- * @param array<int, array{str:string, x:float, y:float, width:float}> $items
- * @return array<int, string>
- */
 function pdfItemsToLines(array $items): array
 {
     if (count($items) === 0) {
         return [];
     }
 
-    // Sort top-to-bottom (higher y first in PDF coordinates), then left-to-right
-    usort($items, static function (array $a, array $b): int {
-        if (abs($b['y'] - $a['y']) > 3.0) {
-            return $b['y'] <=> $a['y'];
-        }
-        return $a['x'] <=> $b['x'];
-    });
-
-    $rows = [];
+    // Skip comparison sorting for sheets already in reading order.
+    $prev = $items[0];
+    $ordered = true;
     foreach ($items as $item) {
-        $lastIdx = count($rows) - 1;
-        if ($lastIdx < 0 || abs($rows[$lastIdx][0]['y'] - $item['y']) > 3.5) {
-            $rows[] = [$item];
-        } else {
-            $rows[$lastIdx][] = $item;
+        $dy = $prev['y'] - $item['y'];
+        if ($dy < 0 || ($dy <= 3.5 && $item['x'] < $prev['x'])) {
+            $ordered = false;
+            usort($items, static fn($a, $b) => abs($a['y'] - $b['y']) > 3
+                ? $b['y'] <=> $a['y'] : $a['x'] <=> $b['x']);
+            break;
         }
+        $prev = $item;
     }
 
     $lines = [];
-    foreach ($rows as $row) {
-        usort($row, static fn (array $a, array $b): int => $a['x'] <=> $b['x']);
+    $n = count($items);
+    for ($i = 0; $i < $n; $i = $end) {
+        $end = $i + 1;
+        while ($end < $n && abs($items[$i]['y'] - $items[$end]['y']) <= 3.5) $end++;
+        $row = array_slice($items, $i, $end - $i);
+        if (!$ordered) usort($row, static fn($a, $b) => $a['x'] <=> $b['x']);
         $line = '';
-        $prevEnd = null;
-        foreach ($row as $idx => $cur) {
-            if ($idx > 0 && $prevEnd !== null) {
-                $gap = $cur['x'] - $prevEnd;
-                if ($gap > 2.2) {
-                    $line .= $gap > 14 ? '  ' : ' ';
-                }
-            }
-            $line .= $cur['str'];
-            $prevEnd = $cur['x'] + $cur['width'];
+        $right = INF;
+        foreach ($row as $item) {
+            if ($item['x'] - $right > 2.2) $line .= ' ';
+            $line .= $item['str'];
+            $right = $item['x'] + $item['width'];
         }
-        $clean = trim((string) preg_replace('/\s+/', ' ', $line));
-        if ($clean !== '') {
-            $lines[] = $clean;
-        }
+        $line = trim(preg_replace('/\s+/', ' ', $line));
+        if ($line !== '') $lines[] = $line;
     }
-
     return $lines;
 }
 
@@ -989,15 +423,9 @@ function pdfNormalizeDate(string $raw): string
     if (!preg_match('/(\d{1,2})[\-\/.](\d{1,2})[\-\/.](\d{4})/', $raw, $m)) {
         return trim($raw);
     }
-    $months = [
-        1 => 'January', 2 => 'February', 3 => 'March', 4 => 'April',
-        5 => 'May', 6 => 'June', 7 => 'July', 8 => 'August',
-        9 => 'September', 10 => 'October', 11 => 'November', 12 => 'December',
-    ];
-    $day = (int) $m[1];
-    $monNum = (int) $m[2];
-    $mon = $months[$monNum] ?? $m[2];
-    return $day . ' ' . $mon . ' ' . $m[3];
+    $month = (int)$m[2];
+    $label = $month >= 1 && $month <= 12 ? gmdate('F', gmmktime(0, 0, 0, $month, 1, 2000)) : $m[2];
+    return (int)$m[1] . " $label $m[3]";
 }
 
 function pdfInferSemesterLine(string $headerText): string

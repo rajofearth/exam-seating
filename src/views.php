@@ -58,19 +58,26 @@ function formatRoomOptionLabel(array $room, array $occupancyMap): string
         $trimmed = trim((string) preg_replace('/^B\.Sc\.\s+/i', '', $name));
         return $trimmed !== '' ? $trimmed : $name;
     };
-    $aText = !empty($occ['A'])
-        ? 'A: ' . implode('+', array_map(static fn (array $x): string => $shortClass((string) $x['className']), $occ['A']))
-        : 'A: free';
-    $bText = !empty($occ['B'])
-        ? 'B: ' . implode('+', array_map(static fn (array $x): string => $shortClass((string) $x['className']), $occ['B']))
-        : 'B: free';
-    return $room['name'] . ' (' . $room['capacity'] . ') - ' . $aText . ', ' . $bText;
+    $labels = [];
+    foreach (['A', 'B'] as $side) {
+        $names = array_column($occ[$side], 'className');
+        $labels[] = "$side: " . ($names ? implode('+', array_map($shortClass, $names)) : 'free');
+    }
+    return "{$room['name']} ({$room['capacity']}) - " . implode(', ', $labels);
 }
 
-/**
- * @param array<string, mixed> $state
- * @param array<string, mixed> $ctx
- */
+function removeButton(string $action, string $id, string $label, int $size = 14): string {
+    $key = $action === 'halls_remove' ? 'index' : 'id';
+    return sprintf('<button type="button" class="icon-btn" aria-label="Remove %s" data-action="%s" data-%s="%s">%s</button>',
+        h($label), $action, $key, h($id), iconSvg('trash', $size));
+}
+
+function choiceButton(string $class, string $action, string $key, string $value, string $label, string $selected): string {
+    if ($selected === $value) $class .= ' is-active';
+    return sprintf('<button type="button" class="%s" data-action="%s" data-%s="%s">%s</button>',
+        $class, $action, $key, h($value), h($label));
+}
+
 function renderHeaderHtml(array $state, array $ctx): string
 {
     $mode = (string) $state['mode'];
@@ -79,20 +86,12 @@ function renderHeaderHtml(array $state, array $ctx): string
     $hasPapers = !empty($ctx['papers']);
     $exportDisabled = $mode === 'class' ? !$ctx['canExportClass'] : !$hasPapers;
 
-    if ($mode === 'class') {
-        $exportLabel = $perspective === 'benches'
-            ? 'Export A/B Chart'
-            : ($ctx['isAllSelected'] ? 'Export All Excel' : 'Export Excel');
-        $exportKind = $perspective === 'benches'
-            ? 'benches'
-            : ($ctx['isAllSelected'] ? 'all-classes' : 'class');
-    } elseif ($mode === 'jumbo') {
-        $exportLabel = 'Export Jumbo';
-        $exportKind = 'jumbo';
-    } else {
-        $exportLabel = 'Export Report';
-        $exportKind = 'daily';
-    }
+    $exportKind = $mode !== 'class' ? $mode
+        : ($perspective === 'benches' ? 'benches' : ($ctx['isAllSelected'] ? 'all-classes' : 'class'));
+    $exportLabel = match ($exportKind) {
+        'benches' => 'Export A/B Chart', 'all-classes' => 'Export All Excel',
+        'jumbo' => 'Export Jumbo', 'daily' => 'Export Report', default => 'Export Excel',
+    };
 
     $tabs = [
         'class' => '1. Class & rooms',
@@ -110,12 +109,7 @@ function renderHeaderHtml(array $state, array $ctx): string
             </div>
             <nav class="mode-nav" aria-label="Sheet mode">
                 <?php foreach ($tabs as $id => $label): ?>
-                    <button
-                        type="button"
-                        class="nav-tab<?= $mode === $id ? ' is-active' : '' ?>"
-                        data-action="set_mode"
-                        data-mode="<?= h($id) ?>"
-                    ><?= h($label) ?></button>
+                    <?= choiceButton('nav-tab', 'set_mode', 'mode', $id, $label, $mode) ?>
                 <?php endforeach; ?>
             </nav>
         </div>
@@ -153,25 +147,8 @@ function renderHeaderHtml(array $state, array $ctx): string
  */
 function renderRailHtml(array $state, array $ctx): string
 {
-    $mode = (string) $state['mode'];
-    $papers = $ctx['papers'];
-    $editablePapers = $ctx['editablePapers'];
-    $isAllSelected = (bool) $ctx['isAllSelected'];
-    $activePaper = $ctx['activePaper'];
-    $roomBenchViews = $ctx['roomBenchViews'];
-    $occupancyMap = $ctx['occupancyMap'];
-    $hallsMaster = $ctx['hallsMaster'];
-    $pendingPapersCount = (int) $ctx['pendingPapersCount'];
-    $totalStudentsAll = (int) $ctx['totalStudentsAll'];
-    $totalSeatedAll = (int) $ctx['totalSeatedAll'];
-    $assignedSum = (int) $ctx['assignedSum'];
-    $remainingCount = (int) $ctx['remainingCount'];
-    $selectedHallFilter = (string) $state['selectedHallFilter'];
-    $perspective = (string) $state['perspective'];
-    $pickHallName = (string) $state['pickHallName'];
-    $pickHallSide = (string) $state['pickHallSide'];
-    $editingMeta = (bool) $state['editingMeta'];
-
+    extract($ctx, EXTR_SKIP);
+    extract($state, EXTR_SKIP);
     ob_start();
     if ($mode === 'class'): ?>
         <!-- STEP 1: CLASS PDFs -->
@@ -205,13 +182,8 @@ function renderRailHtml(array $state, array $ctx): string
 
                     <?php foreach ($editablePapers as $p):
                         $on = !$isAllSelected && $activePaper !== null && $activePaper['id'] === $p['id'];
-                        $seated = 0;
-                        $sideSet = [];
-                        foreach ($p['assignments'] ?? [] as $a) {
-                            $seated += (int) ($a['count'] ?? 0);
-                            $sideSet[(string) $a['side']] = true;
-                        }
-                        $sides = implode('/', array_keys($sideSet));
+                        $seated = seatedCount($p);
+                        $sides = implode('/', array_unique(array_column($p['assignments'], 'side')));
                     ?>
                         <div
                             class="paper-item<?= $on ? ' is-selected' : '' ?>"
@@ -227,13 +199,7 @@ function renderRailHtml(array $state, array $ctx): string
                                     </div>
                                 </div>
                             </div>
-                            <button
-                                type="button"
-                                class="icon-btn"
-                                aria-label="Remove <?= h($p['className']) ?>"
-                                data-action="delete_paper"
-                                data-id="<?= h($p['id']) ?>"
-                            ><?= iconSvg('trash', 14) ?></button>
+                            <?= removeButton('delete_paper', $p['id'], $p['className'], 14) ?>
                         </div>
                     <?php endforeach; ?>
                 </div>
@@ -250,32 +216,17 @@ function renderRailHtml(array $state, array $ctx): string
 
             <?php if ($editingMeta && $activePaper !== null): ?>
                 <div class="meta-box">
-                    <div class="field">
-                        <label>Class</label>
-                        <input type="text" data-paper-meta="className" data-id="<?= h($activePaper['id']) ?>" value="<?= h($activePaper['className']) ?>">
-                    </div>
-                    <div class="field-grid-2">
+                    <?php foreach ([
+                        'className' => 'Class', 'courseCode' => 'Course code', 'date' => 'Date',
+                        'courseName' => 'Course name', 'semesterLine' => 'Semester heading', 'time' => 'Time',
+                    ] as $field => $label): ?>
+                        <?php if ($field === 'courseCode'): ?><div class="field-grid-2"><?php endif; ?>
                         <div class="field">
-                            <label>Course code</label>
-                            <input type="text" data-paper-meta="courseCode" data-id="<?= h($activePaper['id']) ?>" value="<?= h($activePaper['courseCode']) ?>">
+                            <label><?= $label ?></label>
+                            <input type="text" data-paper-meta="<?= $field ?>" data-id="<?= h($activePaper['id']) ?>" value="<?= h($activePaper[$field]) ?>">
                         </div>
-                        <div class="field">
-                            <label>Date</label>
-                            <input type="text" data-paper-meta="date" data-id="<?= h($activePaper['id']) ?>" value="<?= h($activePaper['date']) ?>">
-                        </div>
-                    </div>
-                    <div class="field">
-                        <label>Course name</label>
-                        <input type="text" data-paper-meta="courseName" data-id="<?= h($activePaper['id']) ?>" value="<?= h($activePaper['courseName']) ?>">
-                    </div>
-                    <div class="field">
-                        <label>Semester heading</label>
-                        <input type="text" data-paper-meta="semesterLine" data-id="<?= h($activePaper['id']) ?>" value="<?= h($activePaper['semesterLine']) ?>">
-                    </div>
-                    <div class="field">
-                        <label>Time</label>
-                        <input type="text" data-paper-meta="time" data-id="<?= h($activePaper['id']) ?>" value="<?= h($activePaper['time']) ?>">
-                    </div>
+                        <?php if ($field === 'date'): ?></div><?php endif; ?>
+                    <?php endforeach; ?>
                 </div>
             <?php endif; ?>
         </section>
@@ -325,12 +276,8 @@ function renderRailHtml(array $state, array $ctx): string
                     <?php else: ?>
                         <?php foreach ($roomBenchViews as $room):
                             $focused = ($perspective === 'benches' && $selectedHallFilter === $room['hallName']);
-                            $aLabel = !empty($room['sideADepts'])
-                                ? implode(', ', array_map(static fn (array $d): string => $d['className'] . ' (' . $d['count'] . ')', $room['sideADepts']))
-                                : 'Empty';
-                            $bLabel = !empty($room['sideBDepts'])
-                                ? implode(', ', array_map(static fn (array $d): string => $d['className'] . ' (' . $d['count'] . ')', $room['sideBDepts']))
-                                : 'Empty';
+                            $aLabel = departmentLabel($room['sideADepts']);
+                            $bLabel = departmentLabel($room['sideBDepts']);
                         ?>
                             <div
                                 class="room-summary-item<?= $focused ? ' is-selected' : '' ?>"
@@ -411,7 +358,7 @@ function renderRailHtml(array $state, array $ctx): string
                                     <input type="number" min="0" max="300" class="step-input tabular" value="<?= (int) $a['count'] ?>" data-action="set_assignment_count" data-id="<?= h($a['id']) ?>">
                                     <button type="button" class="step-btn" aria-label="Increase count" data-action="step_assignment" data-id="<?= h($a['id']) ?>" data-delta="1"><?= iconSvg('plus', 11) ?></button>
                                 </div>
-                                <button type="button" class="icon-btn" aria-label="Remove <?= h($a['hallName']) ?>" data-action="remove_assignment" data-id="<?= h($a['id']) ?>"><?= iconSvg('trash', 14) ?></button>
+                                <?= removeButton('remove_assignment', $a['id'], $a['hallName'], 14) ?>
                             </div>
                         </div>
                     <?php endforeach; endif; ?>
@@ -447,12 +394,7 @@ function renderRailHtml(array $state, array $ctx): string
             <?php else: ?>
                 <div class="jumbo-list">
                     <?php foreach ($papers as $p):
-                        $hasStudents = !empty($p['students']);
-                        $assigned = 0;
-                        foreach ($p['assignments'] ?? [] as $a) {
-                            $assigned += (int) ($a['count'] ?? 0);
-                        }
-                        $isUnassigned = ($hasStudents && $assigned === 0);
+                        $isUnassigned = !empty($p['students']) && seatedCount($p) === 0;
                     ?>
                         <div class="jumbo-item">
                             <label class="jumbo-check">
@@ -474,13 +416,7 @@ function renderRailHtml(array $state, array $ctx): string
                             <?php else: ?>
                                 <span class="jumbo-count tabular"><?= getPaperStrength($p) ?></span>
                             <?php endif; ?>
-                            <button
-                                type="button"
-                                class="icon-btn"
-                                aria-label="Remove <?= h($p['className']) ?>"
-                                data-action="delete_paper"
-                                data-id="<?= h($p['id']) ?>"
-                            ><?= iconSvg('trash', 13) ?></button>
+                            <?= removeButton('delete_paper', $p['id'], $p['className'], 13) ?>
                         </div>
                     <?php endforeach; ?>
                 </div>
@@ -499,40 +435,64 @@ function renderRailHtml(array $state, array $ctx): string
                 <span>Add Sr. No. column (starts from 1)</span>
             </label>
 
-            <div class="field">
-                <label>Faculty group</label>
-                <select data-jumbo-meta="jumboFaculty">
-                    <option value="science"<?= ($state['jumboFaculty'] ?? 'science') === 'science' ? ' selected' : '' ?>>Science &amp; B.Voc. (Science)</option>
-                    <option value="arts-comm"<?= ($state['jumboFaculty'] ?? 'science') === 'arts-comm' ? ' selected' : '' ?>>Arts &amp; Commerce</option>
-                </select>
-            </div>
-
-            <div class="field">
-                <label>Semester line</label>
-                <input type="text" data-jumbo-meta="jumboSemesterLine" value="<?= h($state['jumboSemesterLine']) ?>">
-            </div>
-
-            <div class="field-grid-2">
+            <?php foreach ([
+                'jumboFaculty' => ['Faculty group', ['science' => 'Science & B.Voc. (Science)', 'arts-comm' => 'Arts & Commerce']],
+                'jumboSemesterLine' => ['Semester line', []],
+                'jumboSessionName' => ['Session', ['Morning Session' => 'Morning Session', 'Afternoon Session' => 'Afternoon Session']],
+                'jumboDate' => ['Date', []],
+                'jumboTime' => ['Time', []],
+            ] as $key => [$title, $options]): ?>
+                <?php if ($key === 'jumboSessionName'): ?><div class="field-grid-2"><?php endif; ?>
                 <div class="field">
-                    <label>Session</label>
-                    <select data-jumbo-meta="jumboSessionName">
-                        <option value="Morning Session"<?= ($state['jumboSessionName'] ?? '') === 'Morning Session' ? ' selected' : '' ?>>Morning Session</option>
-                        <option value="Afternoon Session"<?= ($state['jumboSessionName'] ?? '') === 'Afternoon Session' ? ' selected' : '' ?>>Afternoon Session</option>
-                    </select>
+                    <label><?= $title ?></label>
+                    <?php if ($options): ?>
+                        <select data-jumbo-meta="<?= $key ?>">
+                            <?php foreach ($options as $value => $label): ?>
+                                <option value="<?= h($value) ?>"<?= $state[$key] === $value ? ' selected' : '' ?>><?= h($label) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    <?php else: ?>
+                        <input type="text" data-jumbo-meta="<?= $key ?>" value="<?= h($state[$key]) ?>">
+                    <?php endif; ?>
                 </div>
-                <div class="field">
-                    <label>Date</label>
-                    <input type="text" data-jumbo-meta="jumboDate" value="<?= h($state['jumboDate']) ?>">
-                </div>
-            </div>
-
-            <div class="field">
-                <label>Time</label>
-                <input type="text" data-jumbo-meta="jumboTime" value="<?= h($state['jumboTime']) ?>">
-            </div>
+                <?php if ($key === 'jumboDate'): ?></div><?php endif; ?>
+            <?php endforeach; ?>
         </section>
     <?php endif;
     return (string) ob_get_clean();
+}
+
+function renderAttendanceTable(array $students, ?string $prefix = null, string $label = ''): void
+{
+    ?>
+    <table class="excel-grid t-115">
+        <colgroup>
+            <col style="width:7%"><col style="width:17%"><col style="width:44%"><col style="width:20%"><col style="width:12%">
+        </colgroup>
+        <thead>
+            <tr>
+                <th class="t-center">SR</th>
+                <th class="t-center">PRN</th>
+                <th class="t-left">STUDENT NAME</th>
+                <th class="t-center">SEAT NO.</th>
+                <th class="t-center">DESK NO.</th>
+            </tr>
+        </thead>
+        <tbody>
+            <?php if (empty($students)): ?>
+                <tr><td colspan="5" class="t-center t-muted">0 students assigned to <?= h($label) ?></td></tr>
+            <?php else: foreach ($students as $idx => $st): ?>
+                <tr>
+                    <td class="t-center tabular"><?= $idx + 1 ?></td>
+                    <td class="t-center tabular"><?= h($st['prn']) ?></td>
+                    <td class="t-left t-wrap"><?= h($st['name']) ?></td>
+                    <td class="t-center tabular"><?= h($st['seatNo']) ?></td>
+                    <td class="t-center<?= $prefix === null ? '' : ' tabular' ?>"><?= $prefix === null ? '' : h($prefix . ($idx + 1)) ?></td>
+                </tr>
+            <?php endforeach; endif; ?>
+        </tbody>
+    </table>
+    <?php
 }
 
 /**
@@ -565,31 +525,7 @@ function renderClassSheetHtml(array $paper, string $selectedHallId = 'all'): str
                 </div>
                 <div class="t-left t-12">Course Name: <?= h($paper['courseName']) ?></div>
             </div>
-            <table class="excel-grid t-115">
-                <colgroup>
-                    <col style="width:7%"><col style="width:17%"><col style="width:44%"><col style="width:20%"><col style="width:12%">
-                </colgroup>
-                <thead>
-                    <tr>
-                        <th class="t-center">SR</th>
-                        <th class="t-center">PRN</th>
-                        <th class="t-left">STUDENT NAME</th>
-                        <th class="t-center">SEAT NO.</th>
-                        <th class="t-center">DESK NO.</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($paper['students'] as $idx => $st): ?>
-                        <tr>
-                            <td class="t-center tabular"><?= $idx + 1 ?></td>
-                            <td class="t-center tabular"><?= h($st['prn']) ?></td>
-                            <td class="t-left t-wrap"><?= h($st['name']) ?></td>
-                            <td class="t-center tabular"><?= h($st['seatNo']) ?></td>
-                            <td class="t-center"></td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
+            <?php renderAttendanceTable($paper['students']); ?>
         </div>
     <?php else: ?>
         <div class="sheet sheet-times print-only-sheet">
@@ -616,33 +552,7 @@ function renderClassSheetHtml(array $paper, string $selectedHallId = 'all'): str
                             Course Name: <?= h(strtoupper((string) $paper['courseName'])) ?>
                         </div>
                     </div>
-                    <table class="excel-grid t-115">
-                        <colgroup>
-                            <col style="width:7%"><col style="width:17%"><col style="width:44%"><col style="width:20%"><col style="width:12%">
-                        </colgroup>
-                        <thead>
-                            <tr>
-                                <th class="t-center">SR</th>
-                                <th class="t-center">PRN</th>
-                                <th class="t-left">STUDENT NAME</th>
-                                <th class="t-center">SEAT NO.</th>
-                                <th class="t-center">DESK NO.</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php if (empty($slice['students'])): ?>
-                                <tr><td colspan="5" class="t-center t-muted">0 students assigned to <?= h($slice['label']) ?></td></tr>
-                            <?php else: foreach ($slice['students'] as $idx => $st): ?>
-                                <tr>
-                                    <td class="t-center tabular"><?= $idx + 1 ?></td>
-                                    <td class="t-center tabular"><?= h($st['prn']) ?></td>
-                                    <td class="t-left t-wrap"><?= h($st['name']) ?></td>
-                                    <td class="t-center tabular"><?= h($st['seatNo']) ?></td>
-                                    <td class="t-center tabular"><?= h($slice['deskPrefix'] . ($idx + 1)) ?></td>
-                                </tr>
-                            <?php endforeach; endif; ?>
-                        </tbody>
-                    </table>
+                    <?php renderAttendanceTable($slice['students'], $slice['deskPrefix'], $slice['label']); ?>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -669,12 +579,8 @@ function renderRoomPairingHtml(array $rooms, string $selectedRoomName, string $s
     <?php else: ?>
         <div class="sheet sheet-times print-only-sheet">
             <?php foreach ($visible as $rIdx => $room):
-                $sideALabel = !empty($room['sideADepts'])
-                    ? implode(', ', array_map(static fn (array $d): string => $d['className'] . ' (' . $d['count'] . ')', $room['sideADepts']))
-                    : 'Empty';
-                $sideBLabel = !empty($room['sideBDepts'])
-                    ? implode(', ', array_map(static fn (array $d): string => $d['className'] . ' (' . $d['count'] . ')', $room['sideBDepts']))
-                    : 'Empty';
+                $sideALabel = departmentLabel($room['sideADepts']);
+                $sideBLabel = departmentLabel($room['sideBDepts']);
             ?>
                 <div class="<?= $rIdx > 0 ? 'sheet-block-break excel-page-break' : '' ?>">
                     <div class="room-sheet-top">
@@ -713,18 +619,14 @@ function renderRoomPairingHtml(array $rooms, string $selectedRoomName, string $s
                             </tr>
                         </thead>
                         <tbody>
-                            <?php for ($idx = 0; $idx < (int) $room['totalBenches']; $idx++):
-                                $a = $room['sideASeats'][$idx] ?? null;
-                                $b = $room['sideBSeats'][$idx] ?? null;
-                            ?>
+                            <?php for ($idx = 0; $idx < $room['totalBenches']; $idx++): ?>
                                 <tr>
                                     <td class="t-center t-bold tabular"><?= $idx + 1 ?></td>
-                                    <td class="t-center t-bold tabular"><?= $a ? h($a['deskNo']) : '—' ?></td>
-                                    <td class="t-center tabular"><?= $a ? h($a['student']['seatNo']) : '—' ?></td>
-                                    <td class="t-left t-wrap"><?= $a ? h($a['student']['name']) : '' ?></td>
-                                    <td class="t-center t-bold tabular"><?= $b ? h($b['deskNo']) : '—' ?></td>
-                                    <td class="t-center tabular"><?= $b ? h($b['student']['seatNo']) : '—' ?></td>
-                                    <td class="t-left t-wrap"><?= $b ? h($b['student']['name']) : '' ?></td>
+                                    <?php foreach (['sideASeats','sideBSeats'] as $key): $seat = $room[$key][$idx] ?? []; ?>
+                                        <td class="t-center t-bold tabular"><?= h($seat['deskNo'] ?? '—') ?></td>
+                                        <td class="t-center tabular"><?= h($seat['student']['seatNo'] ?? '—') ?></td>
+                                        <td class="t-left t-wrap"><?= h($seat['student']['name'] ?? '') ?></td>
+                                    <?php endforeach; ?>
                                 </tr>
                             <?php endfor; ?>
                         </tbody>
@@ -736,53 +638,22 @@ function renderRoomPairingHtml(array $rooms, string $selectedRoomName, string $s
     return (string) ob_get_clean();
 }
 
-/**
- * Renders Jumbo Seating Plan OR Daily Report sheet.
- *
- * @param array<int, array<string, mixed>> $papers
- * @param array{0:string,1:string} $facultyLines
- */
-function renderJumboSheetHtml(
-    array $papers,
-    string $mode,
-    bool $includeSrNo,
-    string $sessionName,
-    string $date,
-    string $time,
-    string $semesterLine,
-    array $facultyLines
-): string {
-    $isDaily = ($mode === 'daily-report');
-    $activeEntries = [];
-    $totalStrength = 0;
+function renderJumboSheetHtml(array $papers, array $options): string {
+    extract($options, EXTR_SKIP);
+    $isDaily = $mode === 'daily-report';
+    $activeEntries = iterator_to_array(reportEntries($papers));
+    $totalStrength = array_sum(array_column($activeEntries, 'strength'));
     $totalAssigned = 0;
-
-    foreach ($papers as $paper) {
-        if (empty($paper['includedInJumbo'])) {
-            continue;
-        }
-        $rows = getPaperSummaryRows($paper);
-        if (empty($rows)) {
-            continue;
-        }
-        $strength = getPaperStrength($paper);
-        $activeEntries[] = [
-            'paper' => $paper,
-            'strength' => $strength,
-            'rows' => $rows,
-        ];
-        $totalStrength += $strength;
-        foreach ($rows as $r) {
-            $totalAssigned += (int) $r['count'];
-        }
-    }
+    foreach ($activeEntries as $entry) $totalAssigned += array_sum(array_column($entry['rows'], 'count'));
 
     if ($isDaily) {
         $cols = $includeSrNo ? [6, 20, 36, 11, 16, 11] : [21, 40, 11, 17, 11];
     } else {
         $cols = $includeSrNo ? [5, 17, 26, 9, 15, 15, 13] : [18, 29, 9, 15.5, 15.5, 13];
     }
-    $colSpanEmpty = ($isDaily ? 5 : 6) + ($includeSrNo ? 1 : 0);
+    $colSpanEmpty = count($cols);
+    $headers = reportHeaders($includeSrNo);
+    if ($isDaily) array_push($headers, 'Hall', 'Capacity');
 
     ob_start();
     ?>
@@ -810,28 +681,17 @@ function renderJumboSheetHtml(
                     <?php endforeach; ?>
                 </colgroup>
                 <thead>
-                    <?php if ($isDaily): ?>
-                        <tr>
-                            <?php if ($includeSrNo): ?><th class="t-center th-pad">Sr.</th><?php endif; ?>
-                            <th class="t-center th-pad">Class</th>
-                            <th class="t-center th-pad">Course Code and Course Name</th>
-                            <th class="t-center th-pad">Strength</th>
-                            <th class="t-center th-pad">Hall</th>
-                            <th class="t-center th-pad">Capacity</th>
-                        </tr>
-                    <?php else: ?>
-                        <tr>
-                            <?php if ($includeSrNo): ?><th rowspan="2" class="t-center">Sr.</th><?php endif; ?>
-                            <th rowspan="2" class="t-center">Class</th>
-                            <th rowspan="2" class="t-center">Course Code and Course Name</th>
-                            <th rowspan="2" class="t-center">Strength</th>
+                    <tr>
+                        <?php foreach ($headers as $title): ?>
+                            <th <?= $isDaily ? 'class="t-center th-pad"' : 'rowspan="2" class="t-center"' ?>><?= h($title) ?></th>
+                        <?php endforeach; ?>
+                        <?php if (!$isDaily): ?>
                             <th colspan="2" class="t-center">Seat Numbers</th>
                             <th rowspan="2" class="t-center">Hall</th>
-                        </tr>
-                        <tr>
-                            <th class="t-center">From</th>
-                            <th class="t-center">To</th>
-                        </tr>
+                        <?php endif; ?>
+                    </tr>
+                    <?php if (!$isDaily): ?>
+                        <tr><th class="t-center">From</th><th class="t-center">To</th></tr>
                     <?php endif; ?>
                 </thead>
                 <tbody>
@@ -901,64 +761,30 @@ function renderJumboSheetHtml(
  */
 function renderViewportHtml(array $state, array $ctx): string
 {
-    $mode = (string) $state['mode'];
-    $editablePapers = $ctx['editablePapers'];
-    $perspective = (string) $state['perspective'];
-    $selectedHallFilter = (string) $state['selectedHallFilter'];
-    $roomBenchViews = $ctx['roomBenchViews'];
-    $activePaper = $ctx['activePaper'];
-    $isAllSelected = (bool) $ctx['isAllSelected'];
-
+    extract($ctx, EXTR_SKIP);
+    extract($state, EXTR_SKIP);
     ob_start();
     if ($mode === 'class' && count($editablePapers) > 0): ?>
         <div class="subbar no-print">
             <div class="segmented">
-                <button
-                    type="button"
-                    class="seg-btn<?= $perspective === 'benches' ? ' is-active' : '' ?>"
-                    data-action="set_perspective"
-                    data-perspective="benches"
-                >Room A/B benches (<?= count($roomBenchViews) ?>)</button>
-                <button
-                    type="button"
-                    class="seg-btn<?= $perspective === 'attendance' ? ' is-active' : '' ?>"
-                    data-action="set_perspective"
-                    data-perspective="attendance"
-                >Attendance sheets</button>
+                <?php foreach (['benches' => 'Room A/B benches (' . count($roomBenchViews) . ')', 'attendance' => 'Attendance sheets'] as $value => $label): ?>
+                    <?= choiceButton('seg-btn', 'set_perspective', 'perspective', $value, $label, $perspective) ?>
+                <?php endforeach; ?>
             </div>
-
             <div class="filter-pills">
-                <?php if ($perspective === 'benches' && !empty($roomBenchViews)): ?>
-                    <button
-                        type="button"
-                        class="pill<?= $selectedHallFilter === 'all' ? ' is-active' : '' ?>"
-                        data-action="set_hall_filter"
-                        data-filter="all"
-                    >All rooms</button>
-                    <?php foreach ($roomBenchViews as $r): ?>
-                        <button
-                            type="button"
-                            class="pill tabular<?= $selectedHallFilter === $r['hallName'] ? ' is-active' : '' ?>"
-                            data-action="set_hall_filter"
-                            data-filter="<?= h($r['hallName']) ?>"
-                        ><?= h($r['hallName']) ?> (<?= (int) $r['totalStudents'] ?>)</button>
-                    <?php endforeach; ?>
-                <?php elseif ($perspective === 'attendance' && $activePaper !== null && !empty($activePaper['assignments'])): ?>
-                    <button
-                        type="button"
-                        class="pill<?= $selectedHallFilter === 'all' ? ' is-active' : '' ?>"
-                        data-action="set_hall_filter"
-                        data-filter="all"
-                    >All halls (<?= count($activePaper['assignments']) ?>)</button>
-                    <?php foreach ($activePaper['assignments'] as $a): ?>
-                        <button
-                            type="button"
-                            class="pill tabular<?= $selectedHallFilter === $a['id'] ? ' is-active' : '' ?>"
-                            data-action="set_hall_filter"
-                            data-filter="<?= h($a['id']) ?>"
-                        ><?= h($a['hallName'] . '-' . $a['side']) ?> (<?= (int) $a['count'] ?>)</button>
-                    <?php endforeach; ?>
-                <?php endif; ?>
+                <?php
+                $benches = $perspective === 'benches';
+                $filters = $benches ? $roomBenchViews : ($activePaper['assignments'] ?? []);
+                if ($filters) {
+                    $all = $benches ? 'All rooms' : 'All halls (' . count($filters) . ')';
+                    echo choiceButton('pill', 'set_hall_filter', 'filter', 'all', $all, $selectedHallFilter);
+                    foreach ($filters as $item) {
+                        $value = $benches ? $item['hallName'] : $item['id'];
+                        $label = $benches ? "{$item['hallName']} ({$item['totalStudents']})" : "{$item['hallName']}-{$item['side']} ({$item['count']})";
+                        echo choiceButton('pill tabular', 'set_hall_filter', 'filter', $value, $label, $selectedHallFilter);
+                    }
+                }
+                ?>
             </div>
         </div>
     <?php endif; ?>
@@ -980,7 +806,7 @@ function renderViewportHtml(array $state, array $ctx): string
                     </div>
                 </div>
             <?php elseif ($perspective === 'benches'): ?>
-                <?= renderRoomPairingHtml($roomBenchViews, $selectedHallFilter, (string) $state['jumboSessionName'], (string) $state['jumboDate'], (string) $state['jumboTime']) ?>
+                <?= renderRoomPairingHtml($roomBenchViews, $selectedHallFilter, $jumboSessionName, $jumboDate, $jumboTime) ?>
             <?php elseif ($isAllSelected): ?>
                 <div class="stack-sheets">
                     <?php foreach ($editablePapers as $idx => $p): ?>
@@ -993,16 +819,7 @@ function renderViewportHtml(array $state, array $ctx): string
                 <?= renderClassSheetHtml($activePaper, $selectedHallFilter) ?>
             <?php endif; ?>
         <?php else: ?>
-            <?= renderJumboSheetHtml(
-                $ctx['papers'],
-                $mode === 'daily' ? 'daily-report' : 'seating-plan',
-                !empty($state['includeSrNo']),
-                (string) $state['jumboSessionName'],
-                (string) $state['jumboDate'],
-                (string) $state['jumboTime'],
-                (string) $state['jumboSemesterLine'],
-                getFacultyLines((string) $state['jumboFaculty'])
-            ) ?>
+            <?= renderJumboSheetHtml($papers, reportOptions($state, $mode)) ?>
         <?php endif; ?>
     </div>
     <?php
@@ -1020,11 +837,7 @@ function renderModalHtml(array $state, array $hallsMaster): string
     if (empty($state['showHallModal'])) {
         return '';
     }
-    $totalPerSide = 0;
-    foreach ($hallsMaster as $h) {
-        $totalPerSide += (int) $h['capacity'];
-    }
-
+    $totalPerSide = array_sum(array_column($hallsMaster, 'capacity'));
     ob_start();
     ?>
     <div class="modal-backdrop no-print" id="hall-modal">
@@ -1082,13 +895,7 @@ function renderModalHtml(array $state, array $hallsMaster): string
                                     >
                                 </td>
                                 <td class="t-right">
-                                    <button
-                                        type="button"
-                                        class="icon-btn"
-                                        aria-label="Remove <?= h($hall['name']) ?>"
-                                        data-action="halls_remove"
-                                        data-index="<?= $idx ?>"
-                                    ><?= iconSvg('trash', 14) ?></button>
+                                    <?= removeButton('halls_remove', (string)$idx, $hall['name'], 14) ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>

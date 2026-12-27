@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+define('APP_ROOT', dirname(__DIR__));
+
 const SCIENCE_FACULTY_LINES = [
     'B.Sc./B.Sc. Bioinf./B.Sc. Biotech./B.Sc. Forensic Sci./B.Sc. MLT',
     'B.Sc. Comp. Sci./B.Sc. Data Sci./B.Sc. IT/B.Voc. M & A./B.Voc. J & D',
@@ -21,137 +23,72 @@ const HALL_WINGS = ['Main', 'First Floor', 'BT Building', 'New Wing', 'Junior'];
  */
 function defaultDeogiriHalls(): array
 {
-    return [
-        ['name' => '32', 'capacity' => 25, 'wing' => 'Main'],
-        ['name' => '41', 'capacity' => 40, 'wing' => 'Main'],
-        ['name' => '42', 'capacity' => 47, 'wing' => 'Main'],
-        ['name' => '43', 'capacity' => 32, 'wing' => 'Main'],
-        ['name' => '45', 'capacity' => 26, 'wing' => 'Main'],
-        ['name' => '46', 'capacity' => 29, 'wing' => 'Main'],
-        ['name' => '47', 'capacity' => 28, 'wing' => 'Main'],
-        ['name' => '48', 'capacity' => 28, 'wing' => 'Main'],
-        ['name' => '50', 'capacity' => 25, 'wing' => 'Main'],
-        ['name' => '51', 'capacity' => 30, 'wing' => 'Main'],
-        ['name' => '52', 'capacity' => 45, 'wing' => 'Main'],
-        ['name' => '53', 'capacity' => 45, 'wing' => 'Main'],
-        ['name' => '54', 'capacity' => 29, 'wing' => 'Main'],
-        ['name' => '55', 'capacity' => 31, 'wing' => 'Main'],
-        ['name' => '56', 'capacity' => 28, 'wing' => 'Main'],
-
-        ['name' => '105', 'capacity' => 34, 'wing' => 'First Floor'],
-        ['name' => '106', 'capacity' => 38, 'wing' => 'First Floor'],
-        ['name' => '107', 'capacity' => 42, 'wing' => 'First Floor'],
-        ['name' => '108', 'capacity' => 30, 'wing' => 'First Floor'],
-        ['name' => '110', 'capacity' => 37, 'wing' => 'First Floor'],
-        ['name' => '111', 'capacity' => 45, 'wing' => 'First Floor'],
-        ['name' => '112', 'capacity' => 39, 'wing' => 'First Floor'],
-        ['name' => '113', 'capacity' => 32, 'wing' => 'First Floor'],
-
-        ['name' => 'BT SEM 1', 'capacity' => 47, 'wing' => 'BT Building'],
-        ['name' => 'BT SEM 2', 'capacity' => 40, 'wing' => 'BT Building'],
-        ['name' => 'BT LEC 1', 'capacity' => 66, 'wing' => 'BT Building'],
-        ['name' => 'BT LEC 2', 'capacity' => 47, 'wing' => 'BT Building'],
-        ['name' => 'BT LEC 3', 'capacity' => 37, 'wing' => 'BT Building'],
-        ['name' => 'BT LEC 4', 'capacity' => 36, 'wing' => 'BT Building'],
-        ['name' => 'BT LEC 5', 'capacity' => 44, 'wing' => 'BT Building'],
-        ['name' => 'BT LEC 6', 'capacity' => 43, 'wing' => 'BT Building'],
-
-        ['name' => '127', 'capacity' => 25, 'wing' => 'New Wing'],
-        ['name' => '128', 'capacity' => 40, 'wing' => 'New Wing'],
-        ['name' => '131', 'capacity' => 56, 'wing' => 'New Wing'],
-        ['name' => '132', 'capacity' => 42, 'wing' => 'New Wing'],
-        ['name' => '84', 'capacity' => 30, 'wing' => 'New Wing'],
-
-        ['name' => 'JR 63', 'capacity' => 39, 'wing' => 'Junior'],
-        ['name' => 'JR 64', 'capacity' => 45, 'wing' => 'Junior'],
-        ['name' => 'JR 65', 'capacity' => 48, 'wing' => 'Junior'],
+    $rooms = [
+        'Main' => [
+            '32' => 25, '41' => 40, '42' => 47, '43' => 32, '45' => 26,
+            '46' => 29, '47' => 28, '48' => 28, '50' => 25, '51' => 30,
+            '52' => 45, '53' => 45, '54' => 29, '55' => 31, '56' => 28,
+        ],
+        'First Floor' => [
+            '105' => 34, '106' => 38, '107' => 42, '108' => 30, '110' => 37,
+            '111' => 45, '112' => 39, '113' => 32,
+        ],
+        'BT Building' => [
+            'BT SEM 1' => 47, 'BT SEM 2' => 40, 'BT LEC 1' => 66, 'BT LEC 2' => 47, 'BT LEC 3' => 37,
+            'BT LEC 4' => 36, 'BT LEC 5' => 44, 'BT LEC 6' => 43,
+        ],
+        'New Wing' => [
+            '127' => 25, '128' => 40, '131' => 56, '132' => 42, '84' => 30,
+        ],
+        'Junior' => [
+            'JR 63' => 39, 'JR 64' => 45, 'JR 65' => 48,
+        ],
     ];
-}
-
-function getHallsStoragePath(): string
-{
-    $dir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'storage';
-    if (!is_dir($dir)) {
-        @mkdir($dir, 0775, true);
-    }
-    return $dir . DIRECTORY_SEPARATOR . 'halls.json';
-}
-
-/**
- * @return array<int, array{name:string, capacity:int, wing:string}>
- */
-function loadSavedHalls(): array
-{
-    $path = getHallsStoragePath();
-    if (is_file($path)) {
-        $raw = @file_get_contents($path);
-        if ($raw !== false) {
-            $parsed = json_decode($raw, true);
-            if (is_array($parsed) && count($parsed) > 0) {
-                $valid = [];
-                foreach ($parsed as $row) {
-                    if (is_array($row) && isset($row['name'], $row['capacity'])) {
-                        $valid[] = [
-                            'name' => trim((string) $row['name']),
-                            'capacity' => max(1, (int) $row['capacity']),
-                            'wing' => in_array($row['wing'] ?? '', HALL_WINGS, true)
-                                ? (string) $row['wing']
-                                : 'Main',
-                        ];
-                    }
-                }
-                if (count($valid) > 0) {
-                    return $valid;
-                }
-            }
+    $halls = [];
+    foreach ($rooms as $wing => $capacities) {
+        foreach ($capacities as $name => $capacity) {
+            $halls[] = ['name' => (string) $name, 'capacity' => $capacity, 'wing' => $wing];
         }
     }
-    return defaultDeogiriHalls();
+    return $halls;
 }
 
-/**
- * @param array<int, array{name:string, capacity:int, wing:string}> $halls
- */
-function saveHalls(array $halls): void
-{
-    $path = getHallsStoragePath();
-    @file_put_contents($path, json_encode(array_values($halls), JSON_PRETTY_PRINT), LOCK_EX);
+function loadSavedHalls(): array {
+    $rows = json_decode(@file_get_contents(APP_ROOT . '/storage/halls.json') ?: '[]', true);
+    $valid = [];
+    foreach (is_array($rows) ? $rows : [] as $row) {
+        if (!isset($row['name'], $row['capacity'])) continue;
+        $valid[] = hallEntry($row);
+    }
+    return $valid ?: defaultDeogiriHalls();
 }
 
-/**
- * @return array<int, array{fileName:string, path:string}>
- */
-function getSamplePdfFiles(): array
-{
-    $root = dirname(__DIR__);
-    $names = [
-        '07_BCS_Computer_Science_211.pdf',
-        '06_BSC_IT_67.pdf',
-        '05_BSC_Data_Science_125.pdf',
-    ];
-    $candidates = [
-        $root . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'sample' . DIRECTORY_SEPARATOR . 'test-pdfs',
-        $root . DIRECTORY_SEPARATOR . 'sample-data' . DIRECTORY_SEPARATOR . 'test-pdfs',
-    ];
+function hallEntry(array $row): array {
+    $name = trim((string)($row['name'] ?? ''));
+    $capacity = max(1, (int)($row['capacity'] ?? 30));
+    $wing = in_array($row['wing'] ?? '', HALL_WINGS, true) ? $row['wing'] : 'Main';
+    return compact('name', 'capacity', 'wing');
+}
 
+function saveHalls(array $halls): void {
+    $dir = APP_ROOT . '/storage';
+    if (!is_dir($dir)) @mkdir($dir, 0775, true);
+    file_put_contents("$dir/halls.json", json_encode(array_values($halls), JSON_PRETTY_PRINT), LOCK_EX);
+}
+
+function getSamplePdfFiles(): array {
     $found = [];
-    foreach ($names as $name) {
-        foreach ($candidates as $dir) {
-            $full = $dir . DIRECTORY_SEPARATOR . $name;
-            if (is_file($full)) {
-                $found[] = ['fileName' => $name, 'path' => $full];
-                break;
-            }
+    foreach (['07_BCS_Computer_Science_211.pdf', '06_BSC_IT_67.pdf', '05_BSC_Data_Science_125.pdf'] as $fileName) {
+        foreach (['public/sample', 'sample-data'] as $dir) {
+            $path = APP_ROOT . "/$dir/test-pdfs/$fileName";
+            if (!is_file($path)) continue;
+            $found[] = compact('fileName', 'path');
+            break;
         }
     }
     return $found;
 }
 
-/**
- * Returns default faculty lines array from key ('science' | 'arts-comm').
- *
- * @return array{0:string, 1:string}
- */
 function getFacultyLines(string $facultyKey): array
 {
     return $facultyKey === 'arts-comm' ? ARTS_COMMERCE_FACULTY_LINES : SCIENCE_FACULTY_LINES;
