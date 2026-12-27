@@ -207,7 +207,6 @@ button, input, select {
 }
 
 .btn-sm {
-  height: 32px;
   padding: 0 10px;
   font-size: 12px;
 }
@@ -230,44 +229,29 @@ button, input, select {
   min-width: 136px;
 }
 
+.btn-secondary, .btn-surface, .btn-soft {
+  color: var(--ink);
+  background: var(--surface-alt);
+  box-shadow: 0 0 0 1px var(--stroke-strong);
+}
+
 .btn-secondary {
   background: #fff;
-  color: var(--ink);
-  box-shadow: 0 0 0 1px var(--stroke-strong);
 }
 
-.btn-secondary:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-.btn-surface {
-  background: var(--surface-alt);
-  color: var(--ink);
-  box-shadow: 0 0 0 1px var(--stroke-strong);
-}
-
-.btn-surface:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-.btn-soft {
-  background: var(--surface-alt);
-  color: var(--ink);
+.btn-soft, .btn-warn {
   box-shadow: 0 0 0 1px var(--stroke);
   font-size: 12px;
   height: 32px;
-}
-
-.btn-soft:hover:not(:disabled) {
-  background: var(--hover);
 }
 
 .btn-warn {
   background: var(--warn-bg);
   color: var(--warn);
-  box-shadow: 0 0 0 1px var(--stroke);
-  font-size: 12px;
-  height: 32px;
+}
+
+:is(.btn-secondary, .btn-surface, .btn-soft):hover:not(:disabled) {
+  background: var(--hover);
 }
 
 .btn-warn:hover:not(:disabled) {
@@ -307,7 +291,7 @@ button, input, select {
   font-weight: 500;
 }
 
-.link-accent:hover {
+.link-accent:hover, .link-warn:hover {
   text-decoration: underline;
 }
 
@@ -316,10 +300,6 @@ button, input, select {
   font-size: 11px;
   font-weight: 500;
   flex-shrink: 0;
-}
-
-.link-warn:hover {
-  text-decoration: underline;
 }
 
 .icon-btn,
@@ -1014,10 +994,6 @@ button, input, select {
   padding: 0 8px;
 }
 
-.pad-x-sm {
-  padding: 0 8px;
-}
-
 .spacer-sm {
   display: inline-block;
   width: 12px;
@@ -1053,10 +1029,6 @@ button, input, select {
 
 .th-side-b {
   background: #efefef;
-}
-
-.tfoot-pad {
-  padding: 6px 4px !important;
 }
 
 .t-center { text-align: center; }

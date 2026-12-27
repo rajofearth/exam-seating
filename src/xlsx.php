@@ -385,11 +385,9 @@ function xlsxWriteClassSheetTo(XlsxSheet $ws, array $paper): void
         ];
 
         foreach ($headerLines as [$text, $style]) $ws->title($rowIdx++, 17, $text, $style);
-        $ws->row($rowIdx++, 18, ['SR', 'PRN', 'STUDENT NAME', 'SEAT NO.', 'DESK NO.'], [5,5,6,5,5]);
-        foreach ($slice['students'] as $idx => $st) {
-            $ws->row($rowIdx++, 16, [
-                $idx + 1, (string)$st['prn'], $st['name'], $st['seatNo'], $slice['deskPrefix'] . ($idx + 1)
-            ], [7,7,8,7,7]);
+        $ws->row($rowIdx++, 18, ATTENDANCE_COLUMNS, [5,5,6,5,5]);
+        foreach (attendanceRows($slice['students'], $slice['deskPrefix']) as $row) {
+            $ws->row($rowIdx++, 16, $row, [7,7,8,7,7]);
         }
     }
 }
@@ -462,16 +460,8 @@ function xlsxExportRoomPairing(array $rooms, array $sessionInfo): string
             array_push($headers, "Side $side: " . departmentLabel($room["side{$side}Depts"]), '', '');
         }
         $ws->row($rowIdx++, 18, $headers, 10);
-        $labels = ['Desk', 'Seat No.', 'Student Name'];
-        $ws->row($rowIdx++, 18, ['', ...$labels, ...$labels], 10);
-        for ($i = 0; $i < $room['totalBenches']; $i++) {
-            $values = [$i + 1];
-            foreach (['sideASeats', 'sideBSeats'] as $key) {
-                $seat = $room[$key][$i] ?? [];
-                array_push($values, $seat['deskNo'] ?? '', $seat['student']['seatNo'] ?? '', $seat['student']['name'] ?? '');
-            }
-            $ws->row($rowIdx++, 16, $values, [11,11,12,13,11,12,13]);
-        }
+        $ws->row($rowIdx++, 18, ['', ...BENCH_COLUMNS, ...BENCH_COLUMNS], 10);
+        foreach (benchRows($room) as $row) $ws->row($rowIdx++, 16, $row, [11,11,12,13,11,12,13]);
     }
 
     return xlsxBuildWorkbook([$ws]);

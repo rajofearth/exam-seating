@@ -189,6 +189,14 @@ foreach ($rooms as $r) {
     );
 }
 
+// Consecutive groups on the same side share one sequence of desk numbers.
+$split = $paper;
+$split['assignments'][1]['hallName'] = '46';
+$oneRoom = buildRoomBenchViews([$split], $halls)[0];
+$benchRows = iterator_to_array(benchRows($oneRoom));
+assertEq($benchRows[3], [4, '', '', '', 'B4', 'URWSCI261044', 'D'], 'Desk numbering continues across groups');
+assertEq(iterator_to_array(benchRows($oneRoom, '-'))[0][1], '-', 'Empty preview desks use the requested marker');
+
 // 7. XLSX export round-trip & formula check
 $classXlsx = xlsxExportClassSheet($assigned[0]);
 $roundTripped = xlsxParseClassFile($classXlsx, 'test_bcs.xlsx');

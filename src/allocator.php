@@ -127,33 +127,24 @@ function buildRoomBenchViews(array $papers, array $hallsMaster): array
                 'sideADepts' => [], 'sideBDepts' => [], 'sideASeats' => [], 'sideBSeats' => [],
             ];
             $side = $slice['deskPrefix'];
-            $seats = &$roomMap[$hallName]["side{$side}Seats"];
-            $dept = ['className' => $paper['className'], 'courseCode' => $paper['courseCode']];
-            $roomMap[$hallName]["side{$side}Depts"][] = $dept + ['count' => count($slice['students'])];
-            $desk = count($seats);
-            foreach ($slice['students'] as $student) {
-                $seats[] = $dept + ['deskNo' => $side . (++$desk), 'student' => $student];
-            }
-            unset($seats);
+            $roomMap[$hallName]["side{$side}Depts"][] = [
+                'className' => $paper['className'], 'courseCode' => $paper['courseCode'], 'count' => count($slice['students']),
+            ];
+            // Keep the students in desk order. Only the bench chart needs desk numbers.
+            array_push($roomMap[$hallName]["side{$side}Seats"], ...$slice['students']);
         }
     }
-
     $result = array_values($roomMap);
     foreach ($result as &$room) {
-        $room['totalBenches'] = max(count($room['sideASeats']), count($room['sideBSeats']));
-        $room['totalStudents'] = count($room['sideASeats']) + count($room['sideBSeats']);
+        $a = count($room['sideASeats']);
+        $b = count($room['sideBSeats']);
+        $room['totalBenches'] = max($a, $b);
+        $room['totalStudents'] = $a + $b;
     }
     unset($room);
-
-    usort($result, static function (array $a, array $b) use ($orderIndex): int {
-        $ia = $orderIndex[$a['hallName']] ?? 9999;
-        $ib = $orderIndex[$b['hallName']] ?? 9999;
-        if ($ia !== $ib) {
-            return $ia <=> $ib;
-        }
-        return strcmp($a['hallName'], $b['hallName']);
-    });
-
+    usort($result, static fn($a, $b) =>
+        (($orderIndex[$a['hallName']] ?? PHP_INT_MAX) <=> ($orderIndex[$b['hallName']] ?? PHP_INT_MAX))
+        ?: strcmp($a['hallName'], $b['hallName']));
     return $result;
 }
 
@@ -198,4 +189,25 @@ function reportHeaders(bool $includeSrNo): array {
     $headers = ['Class', 'Course Code and Course Name', 'Strength'];
     if ($includeSrNo) array_unshift($headers, 'Sr.');
     return $headers;
+}
+
+const ATTENDANCE_COLUMNS = ['SR', 'PRN', 'STUDENT NAME', 'SEAT NO.', 'DESK NO.'];
+const BENCH_COLUMNS = ['Desk', 'Seat No.', 'Student Name'];
+
+function attendanceRows(array $students, ?string $prefix): Generator {
+    foreach ($students as $i => $student) {
+        $number = $i + 1;
+        yield [$number, (string)$student['prn'], $student['name'], $student['seatNo'], $prefix === null ? '' : $prefix . $number];
+    }
+}
+
+function benchRows(array $room, string $empty = ''): Generator {
+    for ($i = 0; $i < $room['totalBenches']; $i++) {
+        $row = [$i + 1];
+        foreach (['A', 'B'] as $side) {
+            $student = $room["side{$side}Seats"][$i] ?? null;
+            array_push($row, $student ? $side . ($i + 1) : $empty, $student['seatNo'] ?? $empty, $student['name'] ?? '');
+        }
+        yield $row;
+    }
 }

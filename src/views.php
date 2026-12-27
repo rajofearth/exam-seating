@@ -11,14 +11,7 @@ function h(string|int|float|null $val): string
 
 function fmtIn(int $num): string
 {
-    $str = (string) abs($num);
-    if (strlen($str) > 3) {
-        $last3 = substr($str, -3);
-        $rest = substr($str, 0, -3);
-        $rest = (string) preg_replace('/\B(?=(\d{2})+(?!\d))/', ',', $rest);
-        $str = $rest . ',' . $last3;
-    }
-    return $num < 0 ? '-' . $str : $str;
+    return preg_replace('/\B(?=(?:\d{2})*\d{3}$)/', ',', (string)$num);
 }
 
 function iconSvg(string $name, int $size = 15, string $extraClass = ''): string
@@ -26,20 +19,30 @@ function iconSvg(string $name, int $size = 15, string $extraClass = ''): string
     $cls = $extraClass !== '' ? ' class="' . h($extraClass) . '"' : '';
     $attrs = 'width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"' . $cls . ' aria-hidden="true"';
 
-    return match ($name) {
-        'upload' => '<svg ' . $attrs . '><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>',
-        'pdf' => '<svg ' . $attrs . '><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
-        'xls' => '<svg ' . $attrs . '><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13l4 4"/><path d="M12 13l-4 4"/></svg>',
-        'printer' => '<svg ' . $attrs . '><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>',
-        'buildings' => '<svg ' . $attrs . '><rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M12 6h.01M8 10h.01M16 10h.01M12 10h.01M8 14h.01M16 14h.01M12 14h.01"/></svg>',
-        'shuffle' => '<svg ' . $attrs . '><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>',
-        'trash' => '<svg ' . $attrs . '><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
-        'plus' => '<svg ' . $attrs . '><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
-        'minus' => '<svg ' . $attrs . '><line x1="5" y1="12" x2="19" y2="12"/></svg>',
-        'x' => '<svg ' . $attrs . '><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
-        'reset' => '<svg ' . $attrs . '><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
+    $shape = match ($name) {
+        'upload' => '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+        'pdf' => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
+        'xls' => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13l4 4"/><path d="M12 13l-4 4"/>',
+        'printer' => '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+        'buildings' => '<rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M12 6h.01M8 10h.01M16 10h.01M12 10h.01M8 14h.01M16 14h.01M12 14h.01"/>',
+        'shuffle' => '<polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>',
+        'trash' => '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+        'plus' => '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+        'minus' => '<line x1="5" y1="12" x2="19" y2="12"/>',
+        'x' => '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+        'reset' => '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>',
         default => '',
     };
+    return $shape === '' ? '' : "<svg $attrs>$shape</svg>";
+}
+
+function actionButton(string $action, string $class, string $label, string $icon, array $data = [], bool $disabled = false, int $size = 15): string {
+    $attrs = $disabled ? ' disabled' : '';
+    if ($action !== 'upload') $data = ['action' => $action] + $data;
+    foreach ($data as $key => $value) $attrs .= ' data-' . $key . '="' . h($value) . '"';
+    $text = $action === 'export' ? '<span class="export-label">' . h($label) . '</span>' : h($label);
+    $svg = iconSvg($icon, $size, $icon === 'pdf' ? 'icon-accent' : '');
+    return "<button type=\"button\" class=\"btn $class\"$attrs>$svg$text</button>";
 }
 
 /**
@@ -116,25 +119,9 @@ function renderHeaderHtml(array $state, array $ctx): string
 
         <div class="topbar-right">
             <span class="status-msg" id="status-msg"></span>
-            <button
-                type="button"
-                class="btn btn-secondary"
-                data-action="toggle_hall_modal"
-                data-open="1"
-            ><?= iconSvg('buildings', 15) ?>Rooms (<?= $hallsCount ?>)</button>
-            <button
-                type="button"
-                class="btn btn-secondary"
-                data-action="print"
-                <?= !$hasPapers ? 'disabled' : '' ?>
-            ><?= iconSvg('printer', 15) ?>Print</button>
-            <button
-                type="button"
-                class="btn btn-primary btn-export"
-                data-action="export"
-                data-kind="<?= h($exportKind) ?>"
-                <?= $exportDisabled ? 'disabled' : '' ?>
-            ><?= iconSvg('xls', 15) ?><span class="export-label"><?= h($exportLabel) ?></span></button>
+            <?= actionButton('toggle_hall_modal', 'btn-secondary', "Rooms ($hallsCount)", 'buildings', ['open' => 1]) ?>
+            <?= actionButton('print', 'btn-secondary', 'Print', 'printer', disabled: !$hasPapers) ?>
+            <?= actionButton('export', 'btn-primary btn-export', $exportLabel, 'xls', ['kind' => $exportKind], $exportDisabled) ?>
         </div>
     </header>
     <?php
@@ -160,9 +147,7 @@ function renderRailHtml(array $state, array $ctx): string
                 <?php endif; ?>
             </div>
 
-            <button type="button" class="btn btn-surface btn-block" data-trigger-upload="pdf-upload-input">
-                <?= iconSvg('upload', 15) ?>Upload class PDF(s)
-            </button>
+            <?= actionButton('upload', 'btn-surface btn-block', 'Upload class PDF(s)', 'upload', ['trigger-upload' => 'pdf-upload-input']) ?>
 
             <?php if (count($editablePapers) > 0): ?>
                 <div class="paper-list">
@@ -254,17 +239,9 @@ function renderRailHtml(array $state, array $ctx): string
             </div>
 
             <?php if (count($editablePapers) > 0): ?>
-                <button
-                    type="button"
-                    class="btn <?= $pendingPapersCount > 0 ? 'btn-primary' : 'btn-surface' ?> btn-block mb-3"
-                    data-action="auto_assign_all"
-                    data-preserve="0"
-                >
-                    <?= iconSvg('shuffle', 15) ?>
-                    <?= $pendingPapersCount > 0
-                        ? 'Auto-assign all ' . count($editablePapers) . ' classes (A & B)'
-                        : 'Re-balance A & B rooms' ?>
-                </button>
+                <?= actionButton('auto_assign_all', ($pendingPapersCount ? 'btn-primary' : 'btn-surface') . ' btn-block mb-3',
+                    $pendingPapersCount ? 'Auto-assign all ' . count($editablePapers) . ' classes (A & B)' : 'Re-balance A & B rooms',
+                    'shuffle', ['preserve' => 0]) ?>
             <?php endif; ?>
 
             <?php if ($isAllSelected): ?>
@@ -307,12 +284,7 @@ function renderRailHtml(array $state, array $ctx): string
                         <button type="button" class="side-btn<?= $pickHallSide === 'A' ? ' is-active' : '' ?>" data-action="set_pick_side" data-side="A" title="Seat on Side A">A</button>
                         <button type="button" class="side-btn<?= $pickHallSide === 'B' ? ' is-active' : '' ?>" data-action="set_pick_side" data-side="B" title="Seat on Side B">B</button>
                     </div>
-                    <button
-                        type="button"
-                        class="btn btn-primary btn-sm"
-                        data-action="add_hall"
-                        <?= ($activePaper === null || empty($activePaper['students'])) ? 'disabled' : '' ?>
-                    ><?= iconSvg('plus', 13) ?>Add</button>
+                    <?= actionButton('add_hall', 'btn-primary btn-sm', 'Add', 'plus', disabled: empty($activePaper['students']), size: 13) ?>
                 </div>
 
                 <?php if ($remainingCount > 0 && $activePaper !== null && !empty($activePaper['students'])): ?>
@@ -373,20 +345,12 @@ function renderRailHtml(array $state, array $ctx): string
                 <span class="section-badge tabular"><?= fmtIn((int) $ctx['jumboSelectedCount']) ?> students</span>
             </div>
 
-            <button type="button" class="btn btn-surface btn-block mb-2" data-trigger-upload="jumbo-upload-input">
-                <?= iconSvg('upload', 15) ?>Add class Excel or PDF
-            </button>
+            <?= actionButton('upload', 'btn-surface btn-block mb-2', 'Add class Excel or PDF', 'upload', ['trigger-upload' => 'jumbo-upload-input']) ?>
 
             <?php if ($pendingPapersCount > 0): ?>
-                <button
-                    type="button"
-                    class="btn btn-warn btn-block mb-3"
-                    data-action="auto_assign_all"
-                    data-preserve="1"
-                >
-                    <?= iconSvg('shuffle', 14) ?>
-                    Auto-assign A &amp; B halls for <?= $pendingPapersCount ?> pending <?= $pendingPapersCount === 1 ? 'class' : 'classes' ?>
-                </button>
+                <?= actionButton('auto_assign_all', 'btn-warn btn-block mb-3',
+                    "Auto-assign A & B halls for $pendingPapersCount pending " . ($pendingPapersCount === 1 ? 'class' : 'classes'),
+                    'shuffle', ['preserve' => 1], size: 14) ?>
             <?php endif; ?>
 
             <?php if (empty($papers)): ?>
@@ -462,34 +426,35 @@ function renderRailHtml(array $state, array $ctx): string
     return (string) ob_get_clean();
 }
 
-function renderAttendanceTable(array $students, ?string $prefix = null, string $label = ''): void
-{
+function sheetRows(iterable $rows, array $classes): void {
+    foreach ($rows as $row) {
+        echo '<tr>';
+        foreach ($row as $i => $value) echo '<td class="', $classes[$i], '">', h($value), '</td>';
+        echo '</tr>';
+    }
+}
+
+function sheetHeadings(array $columns): void {
+    foreach ($columns as $title) {
+        $align = strtoupper($title) === 'STUDENT NAME' ? 'left' : 'center';
+        echo '<th class="t-', $align, '">', h($title), '</th>';
+    }
+}
+
+function renderAttendanceTable(array $students, ?string $prefix = null, string $label = ''): void {
+    $number = 't-center tabular';
     ?>
     <table class="excel-grid t-115">
         <colgroup>
             <col style="width:7%"><col style="width:17%"><col style="width:44%"><col style="width:20%"><col style="width:12%">
         </colgroup>
-        <thead>
-            <tr>
-                <th class="t-center">SR</th>
-                <th class="t-center">PRN</th>
-                <th class="t-left">STUDENT NAME</th>
-                <th class="t-center">SEAT NO.</th>
-                <th class="t-center">DESK NO.</th>
-            </tr>
-        </thead>
+        <thead><tr><?php sheetHeadings(ATTENDANCE_COLUMNS); ?></tr></thead>
         <tbody>
-            <?php if (empty($students)): ?>
+            <?php if (!$students): ?>
                 <tr><td colspan="5" class="t-center t-muted">0 students assigned to <?= h($label) ?></td></tr>
-            <?php else: foreach ($students as $idx => $st): ?>
-                <tr>
-                    <td class="t-center tabular"><?= $idx + 1 ?></td>
-                    <td class="t-center tabular"><?= h($st['prn']) ?></td>
-                    <td class="t-left t-wrap"><?= h($st['name']) ?></td>
-                    <td class="t-center tabular"><?= h($st['seatNo']) ?></td>
-                    <td class="t-center<?= $prefix === null ? '' : ' tabular' ?>"><?= $prefix === null ? '' : h($prefix . ($idx + 1)) ?></td>
-                </tr>
-            <?php endforeach; endif; ?>
+            <?php else:
+                sheetRows(attendanceRows($students, $prefix), [$number, $number, 't-left t-wrap', $number, $prefix === null ? 't-center' : $number]);
+            endif; ?>
         </tbody>
     </table>
     <?php
@@ -609,26 +574,14 @@ function renderRoomPairingHtml(array $rooms, string $selectedRoomName, string $s
                                 <th colspan="3" class="t-center th-side-a">Side A: <?= h($sideALabel) ?></th>
                                 <th colspan="3" class="t-center th-side-b">Side B: <?= h($sideBLabel) ?></th>
                             </tr>
-                            <tr>
-                                <th class="t-center">Desk</th>
-                                <th class="t-center">Seat No.</th>
-                                <th class="t-left">Student Name</th>
-                                <th class="t-center">Desk</th>
-                                <th class="t-center">Seat No.</th>
-                                <th class="t-left">Student Name</th>
-                            </tr>
+                            <tr><?php sheetHeadings([...BENCH_COLUMNS, ...BENCH_COLUMNS]); ?></tr>
                         </thead>
                         <tbody>
-                            <?php for ($idx = 0; $idx < $room['totalBenches']; $idx++): ?>
-                                <tr>
-                                    <td class="t-center t-bold tabular"><?= $idx + 1 ?></td>
-                                    <?php foreach (['sideASeats','sideBSeats'] as $key): $seat = $room[$key][$idx] ?? []; ?>
-                                        <td class="t-center t-bold tabular"><?= h($seat['deskNo'] ?? '—') ?></td>
-                                        <td class="t-center tabular"><?= h($seat['student']['seatNo'] ?? '—') ?></td>
-                                        <td class="t-left t-wrap"><?= h($seat['student']['name'] ?? '') ?></td>
-                                    <?php endforeach; ?>
-                                </tr>
-                            <?php endfor; ?>
+                            <?php
+                            $desk = 't-center t-bold tabular';
+                            $side = [$desk, 't-center tabular', 't-left t-wrap'];
+                            sheetRows(benchRows($room, "\u{2014}"), [$desk, ...$side, ...$side]);
+                            ?>
                         </tbody>
                     </table>
                 </div>
@@ -664,8 +617,8 @@ function renderJumboSheetHtml(array $papers, array $options): string {
                 <div class="t-145 t-bold">Deogiri College, Chhatrapati Sambhajinagar</div>
                 <div class="t-13 t-bold">Theory End Semester Examination (UG) OCT. / NOV. 2026</div>
                 <div class="t-13 t-bold">SEATING ARRANGEMENT</div>
-                <div class="t-12 t-bold pad-x-sm"><?= h($facultyLines[0]) ?></div>
-                <div class="t-12 t-bold pad-x-sm"><?= h($facultyLines[1]) ?></div>
+                <div class="t-12 t-bold pad-x"><?= h($facultyLines[0]) ?></div>
+                <div class="t-12 t-bold pad-x"><?= h($facultyLines[1]) ?></div>
                 <div class="t-14 t-bold my-xs"><?= h($semesterLine) ?></div>
                 <div class="jumbo-session-bar">
                     <span><?= h($sessionName) ?></span>
@@ -734,11 +687,11 @@ function renderJumboSheetHtml(array $papers, array $options): string {
                     <tr>
                         <?php if ($includeSrNo): ?><td></td><?php endif; ?>
                         <td></td>
-                        <td class="t-center t-bold t-13 tfoot-pad">TOTAL</td>
-                        <td class="t-center t-bold t-13 tabular tfoot-pad"><?= $totalStrength ?></td>
+                        <td class="t-center t-bold t-13 th-pad">TOTAL</td>
+                        <td class="t-center t-bold t-13 tabular th-pad"><?= $totalStrength ?></td>
                         <?php if ($isDaily): ?>
                             <td></td>
-                            <td class="t-center t-bold t-13 tabular tfoot-pad"><?= $totalAssigned ?></td>
+                            <td class="t-center t-bold t-13 tabular th-pad"><?= $totalAssigned ?></td>
                         <?php else: ?>
                             <td></td>
                             <td></td>
@@ -797,12 +750,8 @@ function renderViewportHtml(array $state, array $ctx): string
                     <h2>Upload class attendance PDFs</h2>
                     <p>Drop one or more Deogiri attendance PDFs here to auto-pair classes on Side A &amp; Side B of each room, generate desk numbers, and export Jumbo seating plans.</p>
                     <div class="dropzone-actions">
-                        <button type="button" class="btn btn-primary btn-lg" data-trigger-upload="pdf-upload-input">
-                            <?= iconSvg('upload', 15) ?>Choose PDF files
-                        </button>
-                        <button type="button" class="btn btn-surface btn-lg" data-action="load_samples">
-                            <?= iconSvg('pdf', 15, 'icon-accent') ?>Add 3 sample PDFs (CS, IT, DS)
-                        </button>
+                        <?= actionButton('upload', 'btn-primary btn-lg', 'Choose PDF files', 'upload', ['trigger-upload' => 'pdf-upload-input']) ?>
+                        <?= actionButton('load_samples', 'btn-surface btn-lg', 'Add 3 sample PDFs (CS, IT, DS)', 'pdf') ?>
                     </div>
                 </div>
             <?php elseif ($perspective === 'benches'): ?>
