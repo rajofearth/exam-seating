@@ -211,23 +211,6 @@ function xlsxExportAllClassSheets($papers) {
     }
     return xlsxBuildWorkbook($sheets ?: [new XlsxSheet('Empty')]);
 }
-function xlsxExportRoomPairing($rooms,$sessionInfo) {
-    $ws = new XlsxSheet('Room A-B Benches',[7,7,15,26,7,15,26]);
-    foreach ($rooms as $room) {
-        $ws->page(22,"Hall No. {$room['hallName']}  ({$room['totalStudents']} students)",9);
-        $ws->title(17,implode('  |  ',['Deogiri College, Chhatrapati Sambhajinagar',$sessionInfo['sessionName'],$sessionInfo['date'],$sessionInfo['time']]),4);
-        $ws->merge(1,1,2);
-        $headers = ['Bench'];
-        foreach (['A'=>2,'B'=>5] as $side=>$column) {
-            $ws->merge($column,$column+2);
-            array_push($headers,"Side $side: ".departmentLabel($room["side{$side}Depts"]),'','');
-        }
-        $ws->row(18,$headers,10);
-        $ws->row(18,['',...BENCH_COLUMNS,...BENCH_COLUMNS],10);
-        foreach (benchRows($room) as $row) $ws->row(16,$row,[11,11,12,13,11,12,13]);
-    }
-    return xlsxBuildWorkbook([$ws]);
-}
 function xlsxExportJumbo(array $papers, array $opts): string {
     $isDaily = $opts['mode'] === 'daily-report';
     $includeSrNo = (bool) $opts['includeSrNo'];

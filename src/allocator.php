@@ -38,69 +38,6 @@ function pickBalancedSide($papers, $exclude = null) {
         foreach ($p['assignments'] as $a) $balance += $a['side'] === 'A' ? $a['count'] : -$a['count'];
     return $balance <= 0 ? 'A' : 'B';
 }
-function autoAssignAllPapersAB(array $papers, array $hallsMaster, bool $preserveExisting = false): array {
-    $occupied = $pending = $remaining = [];
-    $load = ['A' => 0, 'B' => 0];
-    $working = array_values($papers);
-    foreach ($working as $idx => $paper) {
-        $assignments = $working[$idx]['assignments'] = $preserveExisting ? ($paper['assignments'] ?? []) : [];
-        $size = count($paper['students'] ?? []);
-        $remaining[$idx] = $size - seatedCount($working[$idx]);
-        foreach ($assignments as $a) {
-            $occupied[$a['hallName']][$a['side']][$paper['id']] = true;
-            $load[$a['side']] += $a['count'];
-        }
-        if ($remaining[$idx] > 0) $pending[$idx] = $size;
-    }
-    // Seat larger papers first. Equal sizes keep their original order.
-    arsort($pending, SORT_NUMERIC);
-    foreach ($pending as $idx => $size) {
-        $left = $remaining[$idx];
-        $id = $working[$idx]['id'];
-        $next = 0;
-        $sides = $load['A'] <= $load['B'] ? ['A', 'B'] : ['B', 'A'];
-        foreach ($sides as $side) {
-            $opposite = $side === 'A' ? 'B' : 'A';
-            foreach ($hallsMaster as ['name'=>$name, 'capacity'=>$capacity]) {
-                if (isset($occupied[$name][$side]) || isset($occupied[$name][$opposite][$id])) continue;
-                $count = min($capacity,$left);
-                $token = 'ab-'.$id.'-'.preg_replace('/\s+/', '_', $name).'-'.$side.'-'.$next++;
-                $working[$idx]['assignments'][] = ['id'=>$token,'hallName'=>$name,'side'=>$side,'count'=>$count,'capacity'=>$capacity];
-                $occupied[$name][$side][$id] = true;
-                $load[$side] += $count;
-                $left -= $count;
-                if (!$left) break 2;
-            }
-        }
-    }
-    return $working;
-}
-function buildRoomBenchViews(array $papers, array $hallsMaster): array {
-    $masterCaps = array_column($hallsMaster, 'capacity', 'name');
-    $orderIndex = array_flip(array_column($hallsMaster, 'name'));
-    $roomMap = [];
-    foreach ($papers as $paper) foreach (computeHallSlices($paper) as $slice) {
-        if (!$slice['students']) continue;
-        $hallName = $slice['assignment']['hallName'];
-        $side = $slice['deskPrefix'];
-        $roomMap[$hallName] ??= ['hallName'=>$hallName, 'capacity'=>$masterCaps[$hallName] ?? $slice['assignment']['capacity'] ?? 40,
-            'sideADepts'=>[], 'sideBDepts'=>[], 'sideASeats'=>[], 'sideBSeats'=>[]];
-        $roomMap[$hallName]["side{$side}Depts"][] = ['className'=>$paper['className'],'courseCode'=>$paper['courseCode'],'count'=>count($slice['students'])];
-        array_push($roomMap[$hallName]["side{$side}Seats"], ...$slice['students']);
-    }
-    $result = array_values($roomMap);
-    foreach ($result as &$room) {
-        $a = count($room['sideASeats']);
-        $b = count($room['sideBSeats']);
-        $room['totalBenches'] = max($a, $b);
-        $room['totalStudents'] = $a + $b;
-    }
-    unset($room);
-    usort($result, static fn($a, $b) =>
-        (($orderIndex[$a['hallName']] ?? PHP_INT_MAX) <=> ($orderIndex[$b['hallName']] ?? PHP_INT_MAX))
-        ?: strcmp($a['hallName'], $b['hallName']));
-    return $result;
-}
 function buildOccupancyMap(array $papers): array {
     $map = [];
     foreach ($papers as $p) foreach ($p['assignments'] ?? [] as $a) {
@@ -108,9 +45,6 @@ function buildOccupancyMap(array $papers): array {
         $map[$a['hallName']][$a['side']][] = ['paperId'=>$p['id'],'className'=>$p['className'],'count'=>$a['count']];
     }
     return $map;
-}
-function departmentLabel(array $departments): string {
-    return implode(', ', array_map(static fn($d) => "{$d['className']} ({$d['count']})", $departments)) ?: 'Empty';
 }
 function reportStudentCount($paper) {
     return empty($paper['students']) ? getPaperStrength($paper) : min(seatedCount($paper),count($paper['students']));
@@ -126,24 +60,12 @@ function reportHeaders(bool $includeSrNo): array {
     return array_merge($includeSrNo ? ['Sr.'] : [], ['Class','Course Code and Course Name','Strength']);
 }
 const ATTENDANCE_COLUMNS = ['SR', 'PRN', 'STUDENT NAME', 'SEAT NO.', 'DESK NO.'];
-const BENCH_COLUMNS = ['Desk', 'Seat No.', 'Student Name'];
 function attendanceRows(array $students, ?string $prefix, int $deskOffset = 0): Generator {
     foreach ($students as $i => $student) {
         $number = $i + 1;
         yield [$number, (string)$student['prn'], $student['name'], $student['seatNo'], $prefix === null ? '' : $prefix . ($deskOffset + $number)];
     }
 }
-function benchRows(array $room, string $empty = ''): Generator {
-    for ($i = 0; $i < $room['totalBenches']; $i++) {
-        $row = [$i + 1];
-        foreach (['A', 'B'] as $side) {
-            $student = $room["side{$side}Seats"][$i] ?? null;
-            array_push($row, $student ? $side . ($i + 1) : $empty, $student['seatNo'] ?? $empty, $student['name'] ?? '');
-        }
-        yield $row;
-    }
-}
-
 function nextDeskOffset($papers,$hall,$side) {
     $end = 0;
     foreach ($papers as $paper) foreach ($paper['assignments'] ?? [] as $a)

@@ -223,25 +223,6 @@ assertEq(array_sum(array_map('seatedCount',$assigned)),403,'All 403 students sea
 $ds = computeHallSlices($assigned[2])[0];
 assertEq(attendanceRows($ds['students'],$ds['deskPrefix'],$ds['assignment']['deskOffset'])->current()[4],'A3','Desk numbering continues after IT');
 
-$rooms = buildRoomBenchViews(autoAssignAllPapersAB($input, $halls), $halls);
-assertEq(count($rooms), 7, '3 classes pair into exactly 7 rooms');
-$totalSeated = array_reduce($rooms, static fn (int $s, array $r): int => $s + $r['totalStudents'], 0);
-assertEq($totalSeated, 403, 'All 403 students seated');
-foreach ($rooms as $r) {
-    assertTrue(
-        count($r['sideADepts']) === 1 && count($r['sideBDepts']) === 1 && $r['sideADepts'][0]['className'] !== $r['sideBDepts'][0]['className'],
-        "Room {$r['hallName']} pairs 2 different classes on Side A and Side B"
-    );
-}
-
-// Consecutive groups on the same side share one sequence of desk numbers.
-$split = $paper;
-$split['assignments'][1]['hallName'] = '46';
-$oneRoom = buildRoomBenchViews([$split], $halls)[0];
-$benchRows = iterator_to_array(benchRows($oneRoom));
-assertEq($benchRows[3], [4, '', '', '', 'B4', 'URWSCI261044', 'D'], 'Desk numbering continues across groups');
-assertEq(iterator_to_array(benchRows($oneRoom, '-'))[0][1], '-', 'Empty preview desks use the requested marker');
-
 // 7. XLSX export round-trip & formula check
 $classXlsx = xlsxExportClassSheet($assigned[0]);
 $roundTripped = xlsxParseClassFile($classXlsx, 'test_bcs.xlsx');
@@ -250,10 +231,6 @@ assertEq(getPaperStrength($roundTripped), 211, 'Exported class XLSX round-trips 
 $allXlsx = xlsxExportAllClassSheets($assigned);
 $allZip = pureZipRead($allXlsx);
 assertTrue(isset($allZip['xl/worksheets/sheet1.xml'], $allZip['xl/worksheets/sheet2.xml'], $allZip['xl/worksheets/sheet3.xml']), 'All-classes XLSX has 3 worksheets');
-
-$benchXlsx = xlsxExportRoomPairing($rooms, ['sessionName' => 'Morning Session', 'date' => '30 October 2026', 'time' => '10.00 AM to 11.00 AM']);
-$benchZip = pureZipRead($benchXlsx);
-assertTrue(isset($benchZip['xl/worksheets/sheet1.xml']) && str_contains($benchZip['xl/worksheets/sheet1.xml'], 'Hall No. 32'), 'Room A/B XLSX contains Hall No. 32');
 
 $jumboXlsx = xlsxExportJumbo($assigned, [
     'mode' => 'seating-plan',
