@@ -193,7 +193,7 @@ function classSheet($paper,$name='Table 1') {
         ];
         foreach ($headerLines as [$text, $style]) $ws->title(17, $text, $style);
         $ws->row(18, ATTENDANCE_COLUMNS, [5,5,6,5,5]);
-        foreach (attendanceRows($slice['students'], $slice['deskPrefix']) as $row) {
+        foreach (attendanceRows($slice['students'], $slice['deskPrefix'], $slice['assignment']['deskOffset'] ?? 0) as $row) {
             $ws->row(16, $row, [7,7,8,7,7]);
         }
     }

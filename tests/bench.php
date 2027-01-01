@@ -27,18 +27,18 @@ $read = static function () use ($files) {
 $papers = $read();
 
 $halls = defaultDeogiriHalls();
-$assign = fn() => autoAssignAllPapersAB($papers, $halls);
+require "$root/src/plan.php";
+require "$root/src/plan_reader.php";
+$plan = readPlanSheets(file_get_contents(__DIR__.'/sample-plan.xlsx'))['Sample Science'];
+$assign = fn() => assignFromPlan($papers,$plan,$halls);
 $assigned = $assign();
-$rooms = buildRoomBenchViews($assigned, $halls);
-if (count($rooms) !== 7 || array_sum(array_column($rooms, 'totalStudents')) !== 403) throw new RuntimeException('Unexpected seating');
+if (array_sum(array_map('seatedCount',$assigned)) !== 403) throw new RuntimeException('Unexpected seating');
 bench('Parse PDFs', $read);
 bench('Roster identity', fn() => array_map('rosterKey',$papers));
 bench('Assign', $assign, 100);
-bench('Room views', fn() => buildRoomBenchViews($assigned, $halls), 20);
+bench('Plan coverage', fn() => planCoverage($assigned,$plan,$halls), 20);
 bench('Class', fn() => xlsxExportClassSheet($assigned[0]));
 bench('All classes', fn() => xlsxExportAllClassSheets($assigned));
-$opts = ['sessionName'=>'Morning', 'date'=>'30 October', 'time'=>'10 AM'];
-bench('Benches', fn() => xlsxExportRoomPairing($rooms, $opts));
 foreach (['seating-plan', 'daily-report'] as $mode) {
     bench($mode, fn() => xlsxExportJumbo($assigned, ['mode' => $mode] + [
         'includeSrNo'=>true, 'sessionLine'=>'Morning', 'semesterLine'=>'I', 'facultyLines'=>SCIENCE_FACULTY_LINES,

@@ -1,5 +1,8 @@
 <?php
 declare(strict_types=1);
+function hallLabel($name,$side) {
+    return $name === '84-B' && $side === 'B' ? $name : $name.'-'.$side;
+}
 function computeHallSlices(array $paper): array {
     $offset = 0;
     $out = [];
@@ -8,7 +11,7 @@ function computeHallSlices(array $paper): array {
         $students = array_slice($paper['students'] ?? [], $offset, $count);
         $offset += $count;
         $deskPrefix = ($assignment['side'] ?? 'A') === 'B' ? 'B' : 'A';
-        $label = $assignment['hallName'].'-'.$deskPrefix;
+        $label = hallLabel($assignment['hallName'],$deskPrefix);
         $out[] = compact('assignment','students','deskPrefix','label') + seatRange($students);
     }
     return $out;
@@ -109,8 +112,12 @@ function buildOccupancyMap(array $papers): array {
 function departmentLabel(array $departments): string {
     return implode(', ', array_map(static fn($d) => "{$d['className']} ({$d['count']})", $departments)) ?: 'Empty';
 }
+function reportStudentCount($paper) {
+    return empty($paper['students']) ? getPaperStrength($paper) : min(seatedCount($paper),count($paper['students']));
+}
 function reportEntries(array $papers): Generator {
     foreach ($papers as $paper) {
+        if (!empty($paper['students']) && !seatedCount($paper)) continue;
         if (empty($paper['includedInJumbo']) || !($rows = getPaperSummaryRows($paper))) continue;
         yield ['paper' => $paper, 'rows' => $rows, 'strength' => getPaperStrength($paper)];
     }
@@ -120,10 +127,10 @@ function reportHeaders(bool $includeSrNo): array {
 }
 const ATTENDANCE_COLUMNS = ['SR', 'PRN', 'STUDENT NAME', 'SEAT NO.', 'DESK NO.'];
 const BENCH_COLUMNS = ['Desk', 'Seat No.', 'Student Name'];
-function attendanceRows(array $students, ?string $prefix): Generator {
+function attendanceRows(array $students, ?string $prefix, int $deskOffset = 0): Generator {
     foreach ($students as $i => $student) {
         $number = $i + 1;
-        yield [$number, (string)$student['prn'], $student['name'], $student['seatNo'], $prefix === null ? '' : $prefix . $number];
+        yield [$number, (string)$student['prn'], $student['name'], $student['seatNo'], $prefix === null ? '' : $prefix . ($deskOffset + $number)];
     }
 }
 function benchRows(array $room, string $empty = ''): Generator {
@@ -135,4 +142,21 @@ function benchRows(array $room, string $empty = ''): Generator {
         }
         yield $row;
     }
+}
+
+function nextDeskOffset($papers,$hall,$side) {
+    $end = 0;
+    foreach ($papers as $paper) foreach ($paper['assignments'] ?? [] as $a)
+        if ($a['hallName'] === $hall && $a['side'] === $side)
+            $end = max($end,($a['deskOffset'] ?? 0)+$a['count']);
+    return $end;
+}
+function assignmentLimit($papers,$row,$capacity,$available) {
+    $start = $row['deskOffset'] ?? 0;
+    foreach ($papers as $paper) foreach ($paper['assignments'] ?? [] as $a) {
+        if ($a['id'] === $row['id'] || $a['hallName'] !== $row['hallName'] || $a['side'] !== $row['side']) continue;
+        $other = $a['deskOffset'] ?? 0;
+        if ($other >= $start) $capacity = min($capacity,$other);
+    }
+    return min($available,$capacity-$start);
 }

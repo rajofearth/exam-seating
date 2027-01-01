@@ -142,7 +142,7 @@ if (is_file($bcsXlsxPath)) {
     ], 'BCS HALL.xlsx hall blocks match exact counts and ranges');
 }
 
-// 6. Auto-pair 3 classes (CS 211, DS 125, IT 67) into 7 rooms with zero same-class overlap
+// 6. Plan matching and shared halls
 $mkPaper = static function (string $id, string $cls, string $prefix, int $n): array {
     $students = [];
     for ($i = 0; $i < $n; $i++) {
@@ -176,8 +176,54 @@ $input = [
     $mkPaper('bit', 'B.Sc. Information Tech.', 'URWBIT26', 67),
     $mkPaper('bds', 'B.Sc. Data Sci.', 'URWBDS26', 125),
 ];
-$assigned = autoAssignAllPapersAB($input, $halls);
-$rooms = buildRoomBenchViews($assigned, $halls);
+require_once $root.'/src/plan_reader.php';
+require_once $root.'/src/plan.php';
+$plan = readPlanSheets(file_get_contents(__DIR__.'/sample-plan.xlsx'))['Sample Science'];
+$batch = $input;
+foreach ($batch as $i=>$p) $batch[$i]['courseCode'] = 'DSC-1/'.strtoupper($p['id']).'/T/101';
+$planned = assignFromPlan(array_reverse($batch),$plan,$halls);
+assertEq(array_map('seatedCount',$planned),[125,67,211],'Plan matches course codes independently of upload order');
+assertEq(array_column($planned[2]['assignments'],'count'),[65,45,40,35,26],'Merged plan rows preserve allocation order');
+assertEq($planned[0]['assignments'][0]['deskOffset'],2,'Shared hall continues desk numbering');
+assertEq(hallLabel('84-B','B'),'84-B','Science hall label stays intact');
+$extra = $mkPaper('bfs','Forensic Sci.','URWBFS26',70);
+$extra['courseCode'] = 'DSC-1/BFS/T/101';
+$subset = [$batch[2],$batch[1],$extra];
+$partial = assignFromPlan($subset,$plan,$halls);
+$coverage = planCoverage($partial,$plan,$halls);
+assertEq([$coverage['filled'],$coverage['total'],$coverage['missing']],[192,403,211],'Coverage includes missing PDFs and excludes outside courses');
+assertEq($coverage['changes'],[],'No plan action when only a PDF is missing');
+assertEq(assignFromPlan($partial,$plan,$halls),$partial,'Reapplying preserves assignment IDs');
+$late = [...$partial,$batch[0]];
+assertEq(planCoverage($late,$plan,$halls)['changes'],['DSC-1/BCS/T/101'=>211],'Late PDF changes only its own course');
+assertEq(array_slice(assignFromPlan($late,$plan,$halls),0,3),$partial,'Late PDF leaves other desks untouched');
+$solo = assignFromPlan([$batch[2]],$plan,$halls);
+assertEq($solo[0]['assignments'][0]['deskOffset'],2,'Shared desks reserved for absent IT PDF');
+$solo[0]['assignments'][0]['side'] = 'B';
+assertEq(planCoverage($solo,$plan,$halls)['filled'],72,'Wrong side does not count as a filled plan seat');
+assertTrue(!empty(planCoverage([...$partial,$batch[2]],$plan,$halls)['issues']),'Duplicate PDF flagged before applying');
+assertEq(planCoverage([],$plan,$halls)['missing'],403,'Plan-first upload lists every missing PDF');
+$partial[0]['assignments'][0]['count']--;
+assertEq(reportStudentCount($partial[0]),124,'Report inclusion counts only assigned students');
+$mixed = assignFromPlan([...$batch,$extra],$plan,$halls);
+assertEq(array_map('seatedCount',$mixed),[211,67,125,0],'Extra PDF does not block matching classes');
+assertEq(count(iterator_to_array(reportEntries($mixed))),3,'Unassigned PDF stays out of seating reports');
+$mixed[3]['assignments'] = [['hallName'=>'32','side'=>'B','count'=>20,'capacity'=>25,'id'=>'manual']];
+assertEq(assignFromPlan($mixed,$plan,$halls)[3],$mixed[3],'Unlisted manual assignments remain unchanged');
+try { assignFromPlan([$extra],$plan,$halls); assertTrue(false,'No matching courses'); }
+catch (RuntimeException $e) { assertTrue(str_contains($e->getMessage(),'No uploaded course'),'No matching courses reported'); }
+foreach (['unknown hall'=>['hall'=>'999-A'],'over capacity'=>['count'=>66],'wrong total'=>['count'=>64]] as $reason=>$change) {
+    $bad = $plan;
+    $bad[0] = $change + $bad[0];
+    try { assignFromPlan($batch,$bad,$halls); assertTrue(false,$reason); }
+    catch (RuntimeException $e) { assertTrue(true,"Plan rejects $reason"); }
+}
+$assigned = assignFromPlan($batch,$plan,$halls);
+assertEq(array_sum(array_map('seatedCount',$assigned)),403,'All 403 students seated');
+$ds = computeHallSlices($assigned[2])[0];
+assertEq(attendanceRows($ds['students'],$ds['deskPrefix'],$ds['assignment']['deskOffset'])->current()[4],'A3','Desk numbering continues after IT');
+
+$rooms = buildRoomBenchViews(autoAssignAllPapersAB($input, $halls), $halls);
 assertEq(count($rooms), 7, '3 classes pair into exactly 7 rooms');
 $totalSeated = array_reduce($rooms, static fn (int $s, array $r): int => $s + $r['totalStudents'], 0);
 assertEq($totalSeated, 403, 'All 403 students seated');
