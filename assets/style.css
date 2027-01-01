@@ -243,3 +243,5 @@ html, body, .print-root, .print-body, .print-main, .print-scroll, .stack-sheets 
 [hidden] { display:none !important; }
 .rail-section { flex-shrink:0; }
 .plan-section .btn-block:last-child { margin-bottom:0; }
+#report-details summary { cursor:pointer; font-weight:600; font-size:13px; }
+#report-details[open] summary { margin-bottom:16px; }

@@ -15,9 +15,11 @@ async function send(payload, focus = false, skipped = []) {
     const response = await fetch('api.php', { method: 'POST', headers: upload ? {} : json, body: upload ? payload : JSON.stringify(payload) });
     const data = await response.json();
     const active = document.activeElement;
+    const details = byId('report-details')?.open;
     const scroll = (['select_paper','set_mode','jump_to_class','set_hall_filter','focus_assignment'].includes(payload.action) ? [] : ['rail-slot','viewport-scroll','hall-scroll']).map(id => [id, byId(id)?.scrollTop]);
     for (const slot of ['header','rail','viewport','modal'])
       if (typeof data[slot] === 'string') byId(slot+'-slot').innerHTML = data[slot];
+    if (details && byId('report-details')) byId('report-details').open = true;
     for (const [id,top] of scroll) if (top && byId(id)) byId(id).scrollTop = top;
     if (focus && !active.isConnected && active.matches('input,select')) {
       const attrs = [...active.attributes].filter(a => a.name.startsWith('data-'));

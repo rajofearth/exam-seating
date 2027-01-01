@@ -132,19 +132,28 @@ function renderRailHtml($state,$ctx) {
     if ($mode !== 'class') {
         foreach ($papers as $p) {
             $id = ' data-id="'.h($p['id']).'"';
-            $check = '<input type="checkbox" '.($p['includedInJumbo']?'checked ':'').'name="checked" data-action="toggle_jumbo_include"'.$id.'>';
-            $status = $p['students'] && !seatedCount($p) ? '<button type="button" class="link-warn" data-action="jump_to_class"'.$id.'>No halls</button>' : span('jumbo-count tabular',getPaperStrength($p));
-            $list .= box('jumbo-item','<label class="jumbo-check">'.$check.span('jumbo-name',$p['className']).'</label>'.$status.removeButton('delete_paper',$p['id'],$p['className'],13));
+            $ready = empty($p['students']) || seatedCount($p)>0;
+            $included = $ready && $p['includedInJumbo'];
+            $group = (int)!$included;
+            $size = $included ? reportStudentCount($p) : getPaperStrength($p);
+            $totals[$group] += $size;
+            $check = '<input type="checkbox" '.($included?'checked ':'').(!$ready?'disabled ':'').'name="checked" data-action="toggle_jumbo_include"'.$id.'>';
+            $status = $ready ? span('jumbo-count tabular',$size) : '<button type="button" class="link-warn" data-action="jump_to_class"'.$id.'>Assign halls</button>';
+            if ($ready && !empty($p['students']) && seatedCount($p)<count($p['students']))
+                $status = span('jumbo-count tabular',seatedCount($p).' of '.count($p['students']).' seated');
+            $groups[$group][] = box('jumbo-item','<label class="jumbo-check">'.$check.span('jumbo-name',$p['className']).'</label>'.$status);
         }
+        $list = classGroup('Included',$groups[0],$totals[0]).classGroup('Excluded',$groups[1],$totals[1],true);
         $sessions = ['Morning Session','Afternoon Session'];
         $layout = ['jumboFaculty'=>['Faculty group',['science'=>'Science & B.Voc. (Science)','arts-comm'=>'Arts & Commerce']],
             'jumboSemesterLine'=>'Semester line',['jumboSessionName'=>['Session',array_combine($sessions,$sessions)],'jumboDate'=>'Date'],'jumboTime'=>'Time'];
-        return section('1. Classes in this session',span('section-badge tabular',fmtIn($jumboSelectedCount).' students'),
-            actionButton('upload','btn-surface btn-block mb-2','Add class Excel or PDF','upload',['trigger-upload'=>'jumbo-upload-input']).$auto
-            .($list ? box('jumbo-list',$list) : '<p class="empty-hint">No classes added yet. Upload class PDFs in Step 1 or drop finished Excel files here.</p>'))
-            .'<section class="rail-section rail-meta">'.span('section-title block mb-3','2. Sheet header')
-            .'<label class="check-row"><input type="checkbox" '.($includeSrNo?'checked ':'').'data-jumbo-meta="includeSrNo"><span>Add Sr. No. column (starts from 1)</span></label>'
-            .fields($state,$layout,'data-jumbo-meta="%s"').'</section>';
+        $details = '<details id="report-details" class="rail-section"><summary>Report details</summary>'
+            .'<label class="check-row"><input type="checkbox" '.($includeSrNo?'checked ':'').'data-jumbo-meta="includeSrNo"><span>Show serial numbers</span></label>'
+            .fields($state,$layout,'data-jumbo-meta="%s"').'</details>';
+        return $details.section('Report classes',span('section-badge',"$jumboSelectedCount included"),
+            actionButton('upload','btn-surface btn-block mb-2','Add Excel or PDF files','upload',['trigger-upload'=>'jumbo-upload-input']).$auto
+            .($list ? box('paper-sub','Selections apply to both reports.') : '')
+            .($list || $missingList ? box('jumbo-list',$list.$missingList) : '<p class="empty-hint">Add attendance PDFs or completed Excel files.</p>'));
     }
     $selected = ' is-selected';
     if ($n>1) $list = '<button type="button" class="paper-item paper-item-all'.($isAllSelected?$selected:'').'" data-action="select_paper" data-id="all">'
@@ -297,7 +306,11 @@ function renderJumboSheetHtml($papers,$opts) {
 function renderViewportHtml($state,$ctx) {
     extract($ctx+$state);
     $bar = $sheet = $pills = '';
-    if ($mode!=='class') $sheet = renderJumboSheetHtml($papers,reportOptions($state,$mode));
+    if ($mode!=='class') {
+        $bar = box('subbar no-print',span('section-title',$mode==='daily'?'Daily report':'Jumbo plan').span('paper-sub',"$jumboSelectedCount students included"));
+        $sheet = $jumboSelectedCount ? renderJumboSheetHtml($papers,reportOptions($state,$mode))
+            : box('dropzone','<h2>No classes included</h2><p>Select a seated class or add a completed Excel file to preview this report.</p>');
+    }
     elseif (!$editablePapers) $sheet = box('dropzone',box('dropzone-icon',iconSvg('upload',22)).'<h2>Upload class attendance PDFs</h2>'
         .'<p>Drop attendance PDFs here, then choose a seating plan in the sidebar.</p>'
         .box('dropzone-actions',actionButton('upload','btn-primary btn-lg','Choose PDF files','upload',['trigger-upload'=>'pdf-upload-input'])
