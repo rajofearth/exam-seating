@@ -28,6 +28,7 @@ async function send(payload, focus = false, skipped = []) {
     const scroll = (['select_paper','set_mode','jump_to_class','set_hall_filter','focus_assignment'].includes(payload.action) ? [] : ['rail-slot','viewport-scroll','hall-scroll']).map(id => [id, byId(id)?.scrollTop]);
     for (const slot of ['header','rail','viewport','modal'])
       if (typeof data[slot] === 'string') byId(slot+'-slot').innerHTML = data[slot];
+    if (['set_mode','jump_to_class','clear_all'].includes(payload.action)) switchPane(false);
     if (details && byId('report-details')) byId('report-details').open = true;
     if (data.modal != null) {
       setupHalls(payload.action === 'halls_add' ? payload.name : search, payload.action === 'halls_add' ? '' : wing);
@@ -80,6 +81,7 @@ async function download(button) {
 }
 function setupHalls(search='', wing='') {
   const open = !!byId('hall-modal');
+  document.querySelector('.mobile-view').inert = open;
   for (const id of ['header-slot','rail-slot','viewport-slot']) byId(id).inert = open;
   if (!open) return;
   const input = byId('hall-search'), building = byId('hall-wing');
@@ -109,6 +111,14 @@ function setupHalls(search='', wing='') {
   if (!matchMedia("(pointer: coarse)").matches) input.focus();
 }
 setupHalls();
+function switchPane(preview) {
+  document.body.classList.toggle('previewing',preview);
+  for (const button of document.querySelectorAll('.mobile-view button'))
+    button.setAttribute('aria-pressed',String((button.getAttribute('aria-controls')==='viewport-slot')===preview));
+}
+document.querySelector('.mobile-view').onclick = e => {
+  if (e.target.matches('button')) switchPane(e.target.getAttribute('aria-controls')==='viewport-slot');
+};
 const closeModal = () => send({ action:'toggle_hall_modal', open:false });
 document.onkeydown = e => e.key === 'Escape' && byId('hall-modal') && closeModal();
 document.onclick = ({target}) => {

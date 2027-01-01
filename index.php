@@ -17,6 +17,10 @@ $ctx = deriveViewContext($state, $hallsMaster);
   <input type="file" id="jumbo-upload-input" accept=".xlsx,.xls,.pdf" multiple hidden />
   <div class="print-root app-shell">
     <div id="header-slot"><?= renderHeaderHtml($state, $ctx) ?></div>
+    <div class="mobile-view no-print" role="group" aria-label="Workspace">
+      <button aria-controls="rail-slot" aria-pressed="true">Setup</button>
+      <button aria-controls="viewport-slot" aria-pressed="false">Preview</button>
+    </div>
     <div class="print-body app-body">
       <aside class="no-print rail" id="rail-slot"><?= renderRailHtml($state, $ctx) ?></aside>
       <main class="print-main viewport" id="viewport-slot"><?= renderViewportHtml($state, $ctx) ?></main>
