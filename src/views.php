@@ -333,17 +333,26 @@ function renderViewportHtml($state,$ctx) {
 function renderModalHtml($state,$hallsMaster) {
     if (!$state['showHallModal']) return '';
     $options = $rows = '';
-    foreach (array_keys(HALLS) as $w) $options .= option($w,'Biotechnology',$w);
-    foreach ($hallsMaster as $i=>$hall) $rows .= '<tr><td class="t-bold-sm">'.h($hall['name']).'</td><td class="t-secondary">'.h($hall['wing']).'</td>'
-        .'<td class="t-right"><input type="number" min="1" max="200" value="'.(int)$hall['capacity'].'" class="cap-cell-input tabular" name="capacity" data-action="halls_update" data-index="'.$i.'"></td>'
-        .'<td class="t-right">'.removeButton('halls_remove',(string)$i,$hall['name']).'</td></tr>';
-    $summary = count($hallsMaster).' rooms, '.fmtIn(array_sum(array_column($hallsMaster,'capacity'))).' seats per side (A and B)';
-    $header = box('modal-head','<div><h2 id="hall-modal-title">Hall capacity directory</h2><p class="tabular">'.$summary.'</p></div>'
-        .box('modal-head-actions',actionButton('halls_reset','btn-ghost btn-sm','Reset defaults','reset',size:14)
-        .'<button type="button" class="icon-btn-lg" aria-label="Close" data-action="toggle_hall_modal" data-open="0">'.iconSvg('x',16).'</button>'));
-    $form = '<form class="modal-add-form" id="hall-add-form"><input type="text" name="name" placeholder="Hall name (e.g. 57 or BT LEC 7)" required>'
-        .'<select name="wing">'.$options.'</select><input type="number" name="capacity" min="1" max="200" value="40" class="cap-input tabular">'
-        .'<button type="submit" class="btn btn-primary btn-sm">'.iconSvg('plus',13).'Add room</button></form>';
-    $table = '<table class="dir-table"><thead><tr><th>Hall</th><th>Wing</th><th class="t-right">Capacity / side</th><th class="col-act"></th></tr></thead><tbody>'.$rows.'</tbody></table>';
-    return box('modal-backdrop no-print',box('modal-card',$header.$form.box('modal-table-wrap',$table),' role="dialog" aria-modal="true" aria-labelledby="hall-modal-title"'),' id="hall-modal"');
+    foreach (array_keys(HALLS) as $w) $options .= option($w,'',$w);
+    foreach ($hallsMaster as $i=>$hall) {
+        $name = h($hall['name']);
+        $wing = h($hall['wing']);
+        $capacity = (int)$hall['capacity'];
+        $rows .= "<tr data-wing='$wing'><td class='t-bold-sm'>$name</td><td>$wing</td>"
+            ."<td><input aria-label='Benches in hall $name' type='number' required min='1' max='200' value='$capacity' class='cap-cell-input tabular' name='capacity' data-action='halls_update' data-index='$i'></td>"
+            .'<td>'.removeButton('halls_remove',(string)$i,$hall['name']).'</td></tr>';
+    }
+    $summary = count($hallsMaster).' halls &middot; '.fmtIn(array_sum(array_column($hallsMaster,'capacity'))).' benches';
+    $header = box('modal-head','<div><h2 id="hall-modal-title">Halls</h2><p>'.$summary.'</p></div>'
+        .'<button type="button" class="icon-btn-lg" aria-label="Close halls" data-action="toggle_hall_modal" data-open="0">'.iconSvg('x',16).'</button>');
+    $tools = '<div class="hall-tools"><input id="hall-search" type="search" placeholder="Find a hall" aria-label="Find a hall">'
+        .'<select id="hall-wing" aria-label="Filter by building"><option value="">All buildings</option>'.$options.'</select>'
+        .'<button class="btn btn-primary btn-sm" aria-expanded="false" aria-controls="hall-add-form" id="new-hall">Add hall</button></div>';
+    $form = '<form class="modal-add-form" id="hall-add-form" hidden><label>Hall name<input type="text" name="name" required maxlength="48"></label>'
+        .'<label>Building<select name="wing">'.$options.'</select></label><label>Benches<input type="number" name="capacity" required min="1" max="200" value="40" class="cap-input"></label>'
+        .'<button type="submit" class="btn btn-primary btn-sm">Save hall</button></form>';
+    $table = '<table class="dir-table"><thead><tr><th>Hall</th><th>Building</th><th>Benches</th><th aria-label="Remove"></th></tr></thead><tbody>'.$rows.'</tbody></table>'
+        .'<p id="no-halls" hidden>No halls found. Try another name or building.</p>';
+    $footer = box('hall-foot','<span id="hall-count" role="status"></span>'.actionButton('halls_reset','btn-ghost btn-sm','Restore defaults','reset',disabled:$hallsMaster===defaultDeogiriHalls(),size:14));
+    return box('modal-backdrop no-print',box('modal-card',$header.$tools.$form.box('modal-table-wrap',$table,' id="hall-scroll"').$footer,' role="dialog" aria-modal="true" aria-labelledby="hall-modal-title"'),' id="hall-modal"');
 }

@@ -16,10 +16,23 @@ async function send(payload, focus = false, skipped = []) {
     const data = await response.json();
     const active = document.activeElement;
     const details = byId('report-details')?.open;
+    const dialog = byId('hall-modal');
+    const search = byId('hall-search')?.value, wing = byId('hall-wing')?.value;
+    if (!data.ok && dialog) {
+      if (payload.action === 'halls_update') {
+        const field = dialog.querySelector('input[data-index="'+payload.index+'"]');
+        if (field) field.value = field.defaultValue;
+      }
+      return toast(data.toast,true);
+    }
     const scroll = (['select_paper','set_mode','jump_to_class','set_hall_filter','focus_assignment'].includes(payload.action) ? [] : ['rail-slot','viewport-scroll','hall-scroll']).map(id => [id, byId(id)?.scrollTop]);
     for (const slot of ['header','rail','viewport','modal'])
       if (typeof data[slot] === 'string') byId(slot+'-slot').innerHTML = data[slot];
     if (details && byId('report-details')) byId('report-details').open = true;
+    if (data.modal != null) {
+      setupHalls(payload.action === 'halls_add' ? payload.name : search, payload.action === 'halls_add' ? '' : wing);
+      if (dialog && !byId('hall-modal')) document.querySelector('[data-open="1"]')?.focus();
+    }
     for (const [id,top] of scroll) if (top && byId(id)) byId(id).scrollTop = top;
     if (focus && !active.isConnected && active.matches('input,select')) {
       const attrs = [...active.attributes].filter(a => a.name.startsWith('data-'));
@@ -65,6 +78,37 @@ async function download(button) {
     button.disabled = false;
   }
 }
+function setupHalls(search='', wing='') {
+  const open = !!byId('hall-modal');
+  for (const id of ['header-slot','rail-slot','viewport-slot']) byId(id).inert = open;
+  if (!open) return;
+  const input = byId('hall-search'), building = byId('hall-wing');
+  input.value = search;
+  building.value = wing;
+  input.oninput = building.onchange = () => {
+    const query = input.value.trim().toLowerCase();
+    let count = 0, benches = 0;
+    for (const row of document.querySelectorAll('.dir-table tbody tr')) {
+      row.hidden = (building.value && building.value !== row.dataset.wing) || !row.textContent.toLowerCase().includes(query);
+      if (!row.hidden) { count++; benches += +row.querySelector('input').value; }
+    }
+    byId('no-halls').hidden = !!count;
+    byId('hall-count').textContent = count+' '+(count===1?'hall':'halls')+' / '+benches+' benches shown';
+  };
+  byId('new-hall').onclick = e => {
+    const form = byId('hall-add-form');
+    form.hidden = !form.hidden;
+    e.currentTarget.textContent = form.hidden ? 'Add hall' : 'Cancel';
+    e.currentTarget.setAttribute('aria-expanded',String(!form.hidden));
+    if (!form.hidden) {
+      if (building.value) form.elements.wing.value = building.value;
+      form.elements.name.focus();
+    }
+  };
+  input.oninput();
+  if (!matchMedia("(pointer: coarse)").matches) input.focus();
+}
+setupHalls();
 const closeModal = () => send({ action:'toggle_hall_modal', open:false });
 document.onkeydown = e => e.key === 'Escape' && byId('hall-modal') && closeModal();
 document.onclick = ({target}) => {
@@ -74,6 +118,8 @@ document.onclick = ({target}) => {
   const {triggerUpload, action} = el.dataset;
   if (el.matches('.is-active, [aria-pressed="true"], .paper-item-all.is-selected')) return;
   if (action === 'apply_plan') el.disabled = true;
+  if (action === 'halls_remove' && !confirm(el.getAttribute('aria-label')+' from Halls?')) return;
+  if (action === 'halls_reset' && !confirm('Restore the 39 default halls? This replaces custom halls and bench counts.')) return;
   if (action === 'clear_all' && !confirm('Clear all uploaded files and seat assignments? Your hall directory will stay.')) return;
   if (triggerUpload) return byId(triggerUpload).click();
   if (action === 'print') return window.print();
@@ -84,6 +130,7 @@ document.onclick = ({target}) => {
 document.onchange = ({target: el}) => {
   const {action,paperMeta,jumboMeta,id} = el.dataset;
   const value = el.type === 'checkbox' ? el.checked : el.value;
+  if (action === 'halls_update' && !el.reportValidity()) return;
   if (el.type === 'file') {
     upload(el.files, el.id === 'plan-upload-input' ? 'upload_plan' : el.id === 'jumbo-upload-input' ? 'upload_jumbo' : 'upload_pdfs');
     el.value = '';

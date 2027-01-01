@@ -190,16 +190,26 @@ function changeState(&$s, &$halls, $action, $input) {
             return;
         case 'halls_add': case 'halls_reset': case 'halls_remove': case 'halls_update':
             $i = (int)($input['index'] ?? -1);
+            if (in_array($action,['halls_add','halls_update']) && !filter_var($input['capacity'] ?? null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>200]]))
+                throw new RuntimeException('Enter between 1 and 200 benches.');
             if ($action === 'halls_add') {
                 $entry = hallEntry($input);
-                if ($entry['name'] === '' || in_array(strtolower($entry['name']),array_map('strtolower',array_column($halls,'name')),true)) return;
+                if ($entry['name'] === '' || in_array(planHallKey($entry['name']),array_map('planHallKey',array_column($halls,'name')),true)) throw new RuntimeException('Enter a unique hall name.');
                 $halls[] = $entry;
             } elseif ($action === 'halls_reset') $halls = defaultDeogiriHalls();
             elseif (!isset($halls[$i])) return;
             elseif ($action === 'halls_remove') array_splice($halls,$i,1);
             else $halls[$i]['capacity'] = max(1,(int)($input['capacity'] ?? 1));
+            $capacities = array_column($halls,'capacity','name');
+            foreach ($papers as $paper) foreach ($paper['assignments'] ?? [] as $a) {
+                if (($a['deskOffset'] ?? 0)+$a['count'] > ($capacities[$a['hallName']] ?? 0))
+                    throw new RuntimeException("Hall {$a['hallName']} has assigned seats. Move them before reducing capacity or removing the hall.");
+            }
+            if (!$halls) throw new RuntimeException('Keep at least one hall in the directory.');
             saveHalls($halls);
-            return $action === 'halls_reset' ? 'Reset to 39 default Deogiri rooms' : null;
+            if (!isset($capacities[$s['pickHallName']])) $s['pickHallName'] = $halls[0]['name'];
+            foreach ($papers as &$paper) foreach ($paper['assignments'] as &$a) $a['capacity'] = $capacities[$a['hallName']];
+            return match ($action) { 'halls_reset'=>'Default halls restored.', 'halls_update'=>'Bench count saved.', 'halls_add'=>'Hall added.', default=>'Hall removed.' };
         default: throw new RuntimeException('Unknown action');
     }
 }

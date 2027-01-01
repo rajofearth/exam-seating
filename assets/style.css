@@ -185,21 +185,18 @@ to { opacity: 1; transform: translateY(0); }
 .jumbo-session-bar { background: #a6a6a6; border-top: 1px solid #000; padding: 4px 16px; font-size: 12px; font-weight: 700; }
 .cell-unassigned { font-style: italic; color: var(--warn) !important; background: var(--warn-bg); }
 .modal-backdrop { position: fixed; inset: 0; z-index: 50; justify-content: center; padding: 16px; background: rgb(0 0 0 / 0.3); }
-.modal-card { width: 100%; max-width: 640px; max-height: 85vh; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12), 0 16px 40px rgb(0 0 0 / 0.16); overflow: hidden; }
+.modal-card { width: 100%; max-width: 680px; height: min(720px,90vh); border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12), 0 16px 40px rgb(0 0 0 / 0.16); overflow: hidden; }
 .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--stroke); }
 .modal-head p { margin: 2px 0 0; font-size: 12px; color: var(--ink-secondary); }
 .modal-add-form { flex-wrap: wrap; padding: 12px 20px; background: var(--surface-alt); border-bottom: 1px solid var(--stroke); }
-.modal-add-form input[type="text"], .modal-add-form select, .modal-add-form input[type="number"] { height: 32px; border: 0; border-radius: 6px; background: var(--surface); padding: 0 10px; font-size: 13px; box-shadow: var(--ring-strong); }
-.modal-add-form input[type="text"] { flex: 1; min-width: 160px; }
 .cap-input { width: 80px; text-align: right; }
 .modal-table-wrap { flex: 1; overflow-y: auto; }
 .dir-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.dir-table thead { position: sticky; top: 0; background: var(--surface-alt); font-size: 12px; color: var(--ink-muted); }
-.dir-table th { font-weight: 500; text-align: left; padding: 8px 16px; border-bottom: 1px solid var(--stroke); }
-.dir-table td { padding: 8px 16px; border-bottom: 1px solid var(--stroke); }
+.dir-table thead { position: sticky; top: 0; background: var(--surface-alt); font-size: 12px; color: var(--ink-secondary); }
+.dir-table th { font-weight: 500; text-align: left; padding: 7px 20px; border-bottom: 1px solid var(--stroke); }
+.dir-table td { padding: 7px 20px; border-bottom: 1px solid var(--stroke); }
 .dir-table tbody tr:last-child td { border-bottom: 0; }
 .dir-table tbody tr:hover { background: var(--surface-alt); }
-.col-act { width: 52px; }
 .cap-cell-input { width: 64px; height: 28px; border: 0; border-radius: 4px; background: var(--surface); padding: 0 8px; text-align: right; box-shadow: var(--ring-strong); }
 .excel-page-break { page-break-before: always; break-before: page; }
 @page { size: A4 portrait; margin: 10mm; }
@@ -245,3 +242,15 @@ html, body, .print-root, .print-body, .print-main, .print-scroll, .stack-sheets 
 .plan-section .btn-block:last-child { margin-bottom:0; }
 #report-details summary { cursor:pointer; font-weight:600; font-size:13px; }
 #report-details[open] summary { margin-bottom:16px; }
+.hall-tools,.hall-foot { display:flex; gap:10px; align-items:center; padding:14px 20px; flex-wrap:wrap; }
+.hall-tools input,.hall-tools select,.modal-add-form :is(input,select) { height:34px; min-width:0; border:1px solid var(--stroke-strong); border-radius:6px; background:white; color:var(--ink); padding:0 10px; font-size:13px; }
+.hall-tools input { flex:1 1 130px; }
+.hall-foot { border-top:1px solid var(--stroke); justify-content:space-between; padding-block:10px; font-size:12px; color:var(--ink-secondary); }
+.modal-add-form { align-items:end; }
+.modal-add-form label { display:grid; gap:4px; font-size:12px; color:var(--ink-secondary); }
+.modal-add-form label:first-child { flex:1; min-width:100px; }
+.dir-table th:last-child { width:48px; }
+.dir-table :is(td,th):nth-child(3) { text-align:right; }
+#no-halls { text-align:center; font-size:13px; color:var(--ink-secondary); margin:40px 12px; }
+:focus-visible { outline:2px solid #296ba6; outline-offset:2px; }
+@media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
