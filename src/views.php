@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/data.php';
 require_once __DIR__ . '/allocator.php';
+require_once __DIR__ . '/plan.php';
 function h(string|int|float|null $val): string {
     return htmlspecialchars((string) ($val ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
@@ -32,6 +33,7 @@ function actionButton(string $action, string $class, string $label, string $icon
     if ($action !== 'upload') $data = ['action' => $action] + $data;
     foreach ($data as $key => $value) $attrs .= ' data-' . $key . '="' . h($value) . '"';
     $text = $action === 'export' ? '<span class="export-label">' . h($label) . '</span>' : h($label);
+    if (in_array($action,['toggle_hall_modal','print','export'])) $attrs .= ' aria-label="'.h($label).'" title="'.h($label).'"';
     $svg = iconSvg($icon, $size, $icon === 'pdf' ? 'icon-accent' : '');
     return "<button type=\"button\" class=\"btn $class\"$attrs>$svg$text</button>";
 }
@@ -87,27 +89,46 @@ function fields($record,$layout,$attr) {
 }
 function renderHeaderHtml($state,$ctx) {
     $mode = $state['mode'];
-    $kind = $mode !== 'class' ? $mode : ($state['perspective']==='benches' ? 'benches' : ($ctx['isAllSelected']?'all-classes':'class'));
-    $labels = ['benches'=>'Export A/B Chart','all-classes'=>'Export All Excel','jumbo'=>'Export Jumbo','daily'=>'Export Report','class'=>'Export Excel'];
+    $kind = $mode !== 'class' ? $mode : ($ctx['isAllSelected']?'all-classes':'class');
+    $labels = ['all-classes'=>'Export seated classes (.xlsx)','jumbo'=>'Export plan (.xlsx)','daily'=>'Export report (.xlsx)','class'=>'Export class (.xlsx)'];
     $nav = '';
-    foreach (['class'=>'1. Class & rooms','jumbo'=>'2. Jumbo plan','daily'=>'3. Daily report'] as $id=>$label)
+    foreach (['class'=>'Classes & halls','jumbo'=>'Jumbo plan','daily'=>'Daily report'] as $id=>$label)
         $nav .= choiceButton('nav-tab','set_mode','mode',$id,$label,$mode);
     $brand = box('brand',span('brand-dot','').span('brand-title','Deogiri Exam Seating'));
     return '<header class="topbar no-print" id="app-header">'.box('topbar-left',$brand.'<nav class="mode-nav" aria-label="Sheet mode">'.$nav.'</nav>')
-        .box('topbar-right','<span class="status-msg" id="status-msg"></span>'
-            .actionButton('toggle_hall_modal','btn-secondary','Rooms ('.count($ctx['hallsMaster']).')','buildings',['open'=>1])
-            .actionButton('print','btn-secondary','Print','printer',disabled:!$ctx['papers'])
-            .actionButton('export','btn-primary btn-export',$labels[$kind],'xls',['kind'=>$kind],$mode==='class'?!$ctx['canExportClass']:!$ctx['papers'])).'</header>';
+        .box('topbar-right','<span class="status-msg" id="status-msg" role="status"></span>'
+            .actionButton('toggle_hall_modal','btn-secondary','Halls ('.count($ctx['hallsMaster']).')','buildings',['open'=>1])
+            .actionButton('print','btn-secondary','Print','printer',disabled:$mode==='class'?!$ctx['editablePapers']:!$ctx['jumboSelectedCount'])
+            .actionButton('export','btn-primary btn-export',$labels[$kind],'xls',['kind'=>$kind],$mode==='class'?!$ctx['canExportClass']:!$ctx['jumboSelectedCount'])).'</header>';
 }
 function section($title,$badge,$body,$extra='') {
     return '<section class="rail-section'.$extra.'">'.box('section-head',span('section-title',$title).$badge).$body.'</section>';
+}
+function classGroup($title,$rows,$students,$excluded=false) {
+    if (!$rows) return '';
+    $label = count($rows) === 1 ? '1 class' : count($rows).' classes';
+    return box('class-group'.($excluded?' outside':''),
+        box('group-title',h($title).span('group-total',"$label · $students students")).implode('',$rows));
 }
 function renderRailHtml($state,$ctx) {
     extract($ctx+$state);
     $list = $meta = $badge = $auto = '';
     $n = count($editablePapers);
-    $rooms = count($roomBenchViews);
-    $pending = $pendingPapersCount;
+    $groups = [[],[]];
+    $totals = [0,0];
+    $coverage = isset($planSheets[$planSheet ?? '']) ? planCoverage($papers,$planSheets[$planSheet],$hallsMaster) : null;
+    $listed = $coverage['courses'] ?? null;
+    $missingRows = [];
+    $progress = '';
+    if ($coverage) {
+        foreach ($listed as $code=>$course) {
+            if ($course['uploads']) continue;
+            $missingRows[] = box('missing-course',span('paper-name',$course['name']).span('paper-sub',$code.' / '.$course['count'].' seats'));
+        }
+        $progress = box('coverage',span('coverage-count',"{$coverage['filled']} of {$coverage['total']} planned seats filled")
+            .'<progress value="'.$coverage['filled'].'" max="'.max(1,$coverage['total']).'"></progress>',' role="status"');
+    }
+    $missingList = classGroup('Missing PDFs',$missingRows,$coverage['missing'] ?? 0,true);
     if ($mode !== 'class') {
         foreach ($papers as $p) {
             $id = ' data-id="'.h($p['id']).'"';
@@ -115,7 +136,6 @@ function renderRailHtml($state,$ctx) {
             $status = $p['students'] && !seatedCount($p) ? '<button type="button" class="link-warn" data-action="jump_to_class"'.$id.'>No halls</button>' : span('jumbo-count tabular',getPaperStrength($p));
             $list .= box('jumbo-item','<label class="jumbo-check">'.$check.span('jumbo-name',$p['className']).'</label>'.$status.removeButton('delete_paper',$p['id'],$p['className'],13));
         }
-        if ($pending) $auto = actionButton('auto_assign_all','btn-warn btn-block mb-3',"Auto-assign A & B halls for $pending pending ".($pending===1?'class':'classes'),'shuffle',['preserve'=>1],size:14);
         $sessions = ['Morning Session','Afternoon Session'];
         $layout = ['jumboFaculty'=>['Faculty group',['science'=>'Science & B.Voc. (Science)','arts-comm'=>'Arts & Commerce']],
             'jumboSemesterLine'=>'Semester line',['jumboSessionName'=>['Session',array_combine($sessions,$sessions)],'jumboDate'=>'Date'],'jumboTime'=>'Time'];
@@ -127,47 +147,54 @@ function renderRailHtml($state,$ctx) {
             .fields($state,$layout,'data-jumbo-meta="%s"').'</section>';
     }
     $selected = ' is-selected';
-    if ($n>1) $list = '<button type="button" class="paper-item paper-item-all'.($isAllSelected?$selected:'').'" data-action="select_paper" data-id="all"><div>'
-        .box('paper-all-title',"All classes ($n)").box('paper-sub tabular',"$totalSeatedAll/$totalStudentsAll seated across $rooms rooms").'</div></button>';
+    if ($n>1) $list = '<button type="button" class="paper-item paper-item-all'.($isAllSelected?$selected:'').'" data-action="select_paper" data-id="all">'
+        .span('paper-all-title',"All classes ($n)").span('paper-sub tabular',"$totalStudentsAll students").'</button>';
     foreach ($editablePapers as $p) {
-        $sides = implode('/',array_unique(array_column($p['assignments'],'side')));
-        $sub = seatedCount($p).'/'.count($p['students']).' seated ('.($sides?'Side '.h($sides):'unassigned').')';
-        $text = box('paper-text',box('paper-name',h($p['className'])).box('paper-sub tabular',$sub));
+        $outside = $listed !== null && !isset($listed[strtoupper(trim($p['courseCode']))]);
+        $group = (int)$outside;
+        $size = count($p['students']);
+        $totals[$group] += $size;
+        $seated = seatedCount($p);
+
+        $sub = $seated ? "$seated of $size seated" : "$size students";
+        if ($outside) $sub .= ' · '.$p['courseCode'];
+        elseif ($listed !== null && isset($listed[strtoupper(trim($p['courseCode']))]['error'])) $sub .= ' / Check plan';
+        elseif ($listed !== null && $seated && isset($coverage['changes'][strtoupper(trim($p['courseCode']))])) $sub .= ' / Differs from plan';
+        elseif (!$seated && $listed !== null) $sub .= ' · Ready to assign';
         $on = !$isAllSelected && ($activePaper['id']??null)===$p['id'];
-        $list .= box('paper-item'.($on?$selected:''),box('paper-item-main',iconSvg('pdf',15,'icon-accent').$text).removeButton('delete_paper',$p['id'],$p['className']),
-            ' data-action="select_paper" data-id="'.h($p['id']).'"');
+        $text = '<button type="button" class="class-choice" data-action="select_paper" data-id="'.h($p['id']).'" aria-pressed="'.($on?'true':'false').'">'
+            .span('paper-name',$p['className']).span('paper-sub tabular',$sub).'</button>';
+        $groups[$group][] = box('paper-item'.($on?$selected:''),$text.removeButton('delete_paper',$p['id'],$p['className']));
     }
+    $list .= $listed===null ? implode('',$groups[0]) : classGroup('Matched',$groups[0],$totals[0]).$missingList.classGroup('Outside plan',$groups[1],$totals[1],true);
     if (!empty($activePaper['students'])) $meta = box('meta-toggle-row',span('meta-code',$activePaper['courseCode'])
         .'<button type="button" class="link-accent" data-action="toggle_meta">'.($editingMeta?'Hide header fields':'Edit sheet header').'</button>');
     if ($editingMeta && $activePaper) $meta .= box('meta-box',fields($activePaper,['className'=>'Class',['courseCode'=>'Course code','date'=>'Date'],
         'courseName'=>'Course name','semesterLine'=>'Semester heading','time'=>'Time'],'data-paper-meta="%s" data-id="'.h($activePaper['id']).'"'));
-    $first = section('1. Class PDFs',$n?'<button type="button" class="link-muted" data-action="clear_all">Clear all</button>':'',
-        actionButton('upload','btn-surface btn-block','Upload class PDF(s)','upload',['trigger-upload'=>'pdf-upload-input']).($n?box('paper-list',$list):'').$meta);
-    if ($n) {
-        $warn = $isAllSelected ? $pending : $remainingCount;
-        $summary = $isAllSelected ? ($pending ? ($totalStudentsAll-$totalSeatedAll).' left' : "$rooms rooms paired")
-            : ($warn ? ($warn>0?"$warn left":abs($warn).' over') : "$assignedSum/".count($activePaper['students']??[]).' seated');
-        $badge = span('section-badge tabular'.($warn?' is-warn':''),$summary);
-        $auto = actionButton('auto_assign_all',($pending?'btn-primary':'btn-surface').' btn-block mb-3',
-            $pending?"Auto-assign all $n classes (A & B)":'Re-balance A & B rooms','shuffle',['preserve'=>0]);
+    $first = section('Classes',($n || $listed)?'<button type="button" class="link-muted" data-action="clear_all">Clear all</button>':'',
+        $progress.actionButton('upload','btn-surface btn-block','Add attendance PDFs','upload',['trigger-upload'=>'pdf-upload-input']).($list?box('paper-list',$list):'').$meta);
+    $auto = actionButton('upload','btn-surface btn-block mb-2','Upload Excel plan','upload',['trigger-upload'=>'plan-upload-input']);
+    if ($listed !== null) {
+        $options = '';
+        foreach (array_keys($planSheets) as $title) $options .= option((string)$title,$planSheet,(string)$title);
+        $auto = box('plan-file',span('paper-name',$planName).'<button type="button" class="link-accent" data-trigger-upload="plan-upload-input">Replace plan</button>')
+            .'<label class="sheet-choice">Sheet<select class="select-hall" name="sheet" data-action="select_plan_sheet">'.$options.'</select></label>';
+        if ($coverage['issues']) {
+            foreach (array_unique($coverage['issues']) as $message) $auto .= box('plan-warning',h($message),' role="alert"');
+        } elseif ($coverage['changes']) {
+            $changed = array_sum($coverage['changes']);
+            $auto .= actionButton('apply_plan','btn-primary btn-block mb-3',"Apply plan to $changed students",'shuffle');
+        } elseif (!$groups[0] && $n) {
+            $auto .= box('plan-warning','No course codes match. Choose another sheet or add the missing PDFs.');
+        }
     }
     $items = '';
-    if ($isAllSelected) {
-        foreach ($roomBenchViews as $r) {
-            $on = $perspective==='benches' && $selectedHallFilter===$r['hallName'];
-            $top = span('room-name','Hall '.$r['hallName']).span('paper-sub tabular',"{$r['totalStudents']} students (cap {$r['capacity']}/side)");
-            $body = box('room-summary-top',$top);
-            foreach (['A','B'] as $side) $body .= box('room-side-line',"<strong>$side:</strong> ".h(departmentLabel($r["side{$side}Depts"])));
-            $items .= box('room-summary-item'.($on?$selected:''),$body,' data-action="focus_room" data-hall="'.($on?'all':h($r['hallName'])).'"');
-        }
-        if (!$items) $items = box('hint-box','Click Auto-assign above to pair different departments onto Side A and Side B of each room automatically.');
-    } else {
+    if ($activePaper) {
         $options = $toggle = '';
         foreach ($hallsMaster as $hall) $options .= option($hall['name'],$pickHallName,formatRoomOptionLabel($hall,$occupancyMap));
         foreach (['A','B'] as $side) $toggle .= '<button type="button" class="side-btn'.($pickHallSide===$side?' is-active':'').'" data-action="set_pick_side" data-side="'.$side.'" title="Seat on Side '.$side.'">'.$side.'</button>';
-        $auto .= box('add-hall-bar','<select class="select-hall" aria-label="Select hall" name="hallName" data-action="set_pick_hall">'.$options.'</select>'.box('side-toggle',$toggle)
-            .actionButton('add_hall','btn-primary btn-sm','Add','plus',disabled:empty($activePaper['students']),size:13));
-        if ($remainingCount>0 && !empty($activePaper['students'])) $auto .= '<button type="button" class="btn btn-soft btn-block mb-3" data-action="auto_fill_single">Auto-fill this class ('.$remainingCount.') on Side '.h($pickHallSide).'</button>';
+        if ($remainingCount > 0) $auto .= box('add-hall-bar','<select class="select-hall" aria-label="Select hall" name="hallName" data-action="set_pick_hall">'.$options.'</select>'.box('side-toggle',$toggle)
+            .actionButton('add_hall','btn-primary btn-sm','Add','plus',disabled:nextDeskOffset($papers,$pickHallName,$pickHallSide)>=(array_column($hallsMaster,'capacity','name')[$pickHallName]??0),size:13));
         foreach ($activePaper['assignments']??[] as $a) {
             $warn = $a['count']>$a['capacity']?' is-warn':'';
             $on = $selectedHallFilter===$a['id'];
@@ -175,16 +202,17 @@ function renderRailHtml($state,$ctx) {
             $depts = $occupancyMap[$a['hallName']][$other]??[];
             $opp = $depts ? implode(', ',array_map(fn($d)=>$d['className'].' ('.$d['count'].')',$depts)) : 'empty';
             $id = ' data-id="'.h($a['id']).'"';
-            $chip = '<button type="button" class="side-chip" data-action="toggle_assignment_side"'.$id.' title="Click to switch between Side A and Side B">Side '.h($a['side']).'</button>';
+            $chip = '<button type="button" class="side-chip" '.(nextDeskOffset($papers,$a['hallName'],$other)+$a['count']>$a['capacity']?'disabled ':'').'data-action="toggle_assignment_side"'.$id.' title="Click to switch between Side A and Side B">Side '.h($a['side']).'</button>';
             $top = span('room-name',$a['hallName']).$chip.span('assign-cap tabular'.$warn,'/ '.$a['capacity']);
-            $step = fn($delta,$label,$icon)=>'<button type="button" class="step-btn" aria-label="'.$label.' count" data-action="step_assignment"'.$id.' data-delta="'.$delta.'">'.iconSvg($icon,11).'</button>';
-            $input = '<input type="number" min="0" max="300" class="step-input tabular" value="'.(int)$a['count'].'" name="count" data-action="set_assignment_count"'.$id.'>';
+            $limit = assignmentLimit($papers,$a,$a['capacity'],$a['count']+$remainingCount);
+            $step = fn($delta,$label,$icon)=>'<button type="button" class="step-btn" '.(($delta<0?$a['count']<=1:$a['count']>=$limit)?'disabled ':'').'aria-label="'.$label.' count" data-action="step_assignment"'.$id.' data-delta="'.$delta.'">'.iconSvg($icon,11).'</button>';
+            $input = '<input type="number" min="1" max="'.$limit.'" class="step-input tabular" value="'.(int)$a['count'].'" name="count" data-action="set_assignment_count"'.$id.'>';
             $items .= box('assign-item'.($warn?:($on?$selected:'')),box('assign-info',box('assign-top',$top).box('assign-opp',"Side $other: ".h($opp)))
                 .box('assign-controls',box('stepper',$step(-1,'Decrease','minus').$input.$step(1,'Increase','plus')).removeButton('remove_assignment',$a['id'],$a['hallName'])),
                 ' data-action="focus_assignment"'.($on?' data-id="all"':$id));
         }
     }
-    return $first.section('2. Assign halls (A & B)',$badge,$auto.box('assign-list',$items),' rail-section-grow');
+    return section('Seating plan',$badge,$auto,' plan-section').$first.($items ? section('Hall assignments','',box('assign-list',$items)) : '');
 }
 function grid($widths,$head,$body,$foot='',$size='t-115') {
     $cols = implode(array_map(fn($w)=>'<col style="width:'.$w.'%">',$widths));
@@ -204,10 +232,10 @@ function sheetRows($rows,$classes) {
     }
     return $html;
 }
-function attendanceTable($students,$prefix=null,$label='') {
+function attendanceTable($students,$prefix=null,$label='',$deskOffset=0) {
     $num = 't-center tabular';
     return grid([7,17,44,20,12],headings(ATTENDANCE_COLUMNS),$students
-        ? sheetRows(attendanceRows($students,$prefix),[$num,$num,'t-left t-wrap',$num,$prefix===null?'t-center':$num])
+        ? sheetRows(attendanceRows($students,$prefix,$deskOffset),[$num,$num,'t-left t-wrap',$num,$prefix===null?'t-center':$num])
         : '<tr><td colspan="5" class="t-center t-muted">0 students assigned to '.h($label).'</td></tr>');
 }
 function sheetHeader($p,$title,$extra='',$jumbo=false) {
@@ -237,16 +265,7 @@ function renderClassSheetHtml($p,$filter='all') {
     }
     $course = implode(' <span class="spacer-sm"></span> ',['Class: '.h(strtoupper($p['className'])),"Course Code: $code",'Course Name: '.h(strtoupper($p['courseName']))]);
     $head = sheetHeader($p,$p['examTitle'],box('t-115 t-bold',$course));
-    return printPages(computeHallSlices($p),$filter,fn($s)=>box('hall-corner','Hall No. '.h($s['label'])).$head.attendanceTable($s['students'],$s['deskPrefix'],$s['label']));
-}
-function roomPage($r,$session) {
-    $top = box('t-12 t-bold',"Total: {$r['totalStudents']} students (Cap {$r['capacity']}/side)").box('hall-corner no-mb','Hall No. '.h($r['hallName']));
-    $head = '<th rowspan="2" class="t-center">Bench</th>';
-    foreach (['A','B'] as $side) $head .= '<th colspan="3" class="t-center th-side-'.strtolower($side).'">Side '.$side.': '.h(departmentLabel($r["side{$side}Depts"])).'</th>';
-    $desk = 't-center t-bold tabular';
-    $cols = [$desk,'t-center tabular','t-left t-wrap'];
-    return box('room-sheet-top',$top).sheetHeader($session,'Hall Bench Seating Chart (Side A & Side B)')
-        .grid([6,7,16,24,7,16,24],$head.'</tr><tr>'.headings([...BENCH_COLUMNS,...BENCH_COLUMNS]),sheetRows(benchRows($r,"\u{2014}"),[$desk,...$cols,...$cols]),'','t-11');
+    return printPages(computeHallSlices($p),$filter,fn($s)=>box('hall-corner','Hall No. '.h($s['label'])).$head.attendanceTable($s['students'],$s['deskPrefix'],$s['label'],$s['assignment']['deskOffset']??0));
 }
 function renderJumboSheetHtml($papers,$opts) {
     $daily = $opts['mode']==='daily-report';
@@ -269,7 +288,7 @@ function renderJumboSheetHtml($papers,$opts) {
             $prefix = '';
         }
     }
-    if (!$body) $body = '<tr><td colspan="'.count($cols).'" class="t-center t-empty-row">No classes with assigned halls yet. Assign halls in Step 1 or add class Excel files on the left.</td></tr>';
+    if (!$body) $body = '<tr><td colspan="'.count($cols).'" class="t-center t-empty-row">No classes included. Select a class with assigned halls or add a completed Excel file.</td></tr>';
     $total = fn($v)=>'<td class="t-center t-bold t-13 tabular th-pad">'.$v.'</td>';
     $foot = '<tfoot><tr>'.str_repeat('<td></td>',1+$sr).'<td class="t-center t-bold t-13 th-pad">TOTAL</td>'.$total($strength).'<td></td>'.($daily?$total($assigned):'<td></td><td></td>').'</tr></tfoot>';
     $title = sheetHeader($opts,'Theory End Semester Examination (UG) OCT. / NOV. 2026','',true);
@@ -277,27 +296,22 @@ function renderJumboSheetHtml($papers,$opts) {
 }
 function renderViewportHtml($state,$ctx) {
     extract($ctx+$state);
-    $bar = $sheet = $tabs = $pills = '';
+    $bar = $sheet = $pills = '';
     if ($mode!=='class') $sheet = renderJumboSheetHtml($papers,reportOptions($state,$mode));
     elseif (!$editablePapers) $sheet = box('dropzone',box('dropzone-icon',iconSvg('upload',22)).'<h2>Upload class attendance PDFs</h2>'
-        .'<p>Drop one or more Deogiri attendance PDFs here to auto-pair classes on Side A &amp; Side B of each room, generate desk numbers, and export Jumbo seating plans.</p>'
+        .'<p>Drop attendance PDFs here, then choose a seating plan in the sidebar.</p>'
         .box('dropzone-actions',actionButton('upload','btn-primary btn-lg','Choose PDF files','upload',['trigger-upload'=>'pdf-upload-input'])
-            .actionButton('load_samples','btn-surface btn-lg','Add 3 sample PDFs (CS, IT, DS)','pdf')),' id="pdf-dropzone"');
+            .(getSamplePdfFiles()?actionButton('load_samples','btn-surface btn-lg','Try sample classes','pdf'):'')),' id="pdf-dropzone"');
     else {
-        foreach (['benches'=>'Room A/B benches ('.count($roomBenchViews).')','attendance'=>'Attendance sheets'] as $k=>$label)
-            $tabs .= choiceButton('seg-btn','set_perspective','perspective',$k,$label,$perspective);
-        $benches = $perspective==='benches';
-        $filters = $benches?$roomBenchViews:($activePaper['assignments']??[]);
-        $pill = fn($k,$label)=>choiceButton($k==='all'?'pill':'pill tabular','set_hall_filter','filter',$k,$label,$selectedHallFilter);
-        if ($filters) $pills = $pill('all',$benches?'All rooms':'All halls ('.count($filters).')');
-        foreach ($filters as $r) $pills .= $benches ? $pill($r['hallName'],"{$r['hallName']} ({$r['totalStudents']})") : $pill($r['id'],"{$r['hallName']}-{$r['side']} ({$r['count']})");
-        $bar = box('subbar no-print',box('segmented',$tabs).box('filter-pills',$pills));
-        if ($benches) {
-            $session = ['sessionName'=>$jumboSessionName,'date'=>$jumboDate,'time'=>$jumboTime];
-            $sheet = $selectedHallFilter==='all'?$roomBenchViews:array_filter($roomBenchViews,fn($r)=>$r['hallName']===$selectedHallFilter);
-            $sheet = $sheet ? printPages($sheet,'all',fn($r)=>roomPage($r,$session)) : box('sheet sheet-times sheet-empty','Click Auto-assign all (A &amp; B) on the left to pair departments side-by-side in each hall.');
-        } elseif ($isAllSelected) {
-            foreach ($editablePapers as $p) $sheet .= box($sheet?'excel-page-break':'',renderClassSheetHtml($p));
+        $filters = $activePaper['assignments'] ?? [];
+        if ($filters) {
+            $pill = fn($k,$label)=>choiceButton($k==='all'?'pill':'pill tabular','set_hall_filter','filter',$k,$label,$selectedHallFilter);
+            $pills = $pill('all','All halls ('.count($filters).')');
+            foreach ($filters as $r) $pills .= $pill($r['id'],hallLabel($r['hallName'],$r['side'])." ({$r['count']})");
+            $bar = box('subbar no-print',box('filter-pills',$pills));
+        }
+        if ($isAllSelected) {
+            foreach ($editablePapers as $p) if (!$totalSeatedAll || $p['assignments']) $sheet .= box($sheet?'excel-page-break':'',renderClassSheetHtml($p));
             $sheet = box('stack-sheets',$sheet);
         } elseif ($activePaper) $sheet = renderClassSheetHtml($activePaper,$selectedHallFilter);
     }

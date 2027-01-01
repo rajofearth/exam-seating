@@ -5,7 +5,7 @@ header('X-Content-Type-Options: nosniff');
 session_start(['name'=>'deogiri_exam_seating','cookie_httponly'=>true,'cookie_samesite'=>'Lax','cookie_path'=>'/']);
 const EMPTY_SELECTION = ['activePaperId'=>'all', 'selectedHallFilter'=>'all', 'editingMeta'=>false];
 const DEFAULTS = EMPTY_SELECTION + [
-    'papers'=>[], 'mode'=>'class', 'perspective'=>'attendance', 'pickHallName'=>'32', 'pickHallSide'=>'A',
+    'papers'=>[], 'mode'=>'class', 'pickHallName'=>'32', 'pickHallSide'=>'A',
     'showHallModal'=>false, 'includeSrNo'=>false, 'jumboSessionName'=>'Morning Session', 'jumboDate'=>'30 October 2026',
     'jumboTime'=>'10.00 AM to 11.00 AM', 'jumboSemesterLine'=>'First Year Semester I (Regular)', 'jumboFaculty'=>'science'
 ];
@@ -31,20 +31,17 @@ function deriveViewContext($state, $hallsMaster) {
     $activePaper = $papers[activeIndex($state)] ?? null;
     $isAllSelected = $state['activePaperId'] === 'all' && count($editablePapers) > 1;
     $occupancyMap = buildOccupancyMap($papers);
-    $roomBenchViews = buildRoomBenchViews($papers, $hallsMaster);
-    $totalStudentsAll = $totalSeatedAll = $pendingPapersCount = $jumboSelectedCount = 0;
+    $totalStudentsAll = $totalSeatedAll = $jumboSelectedCount = 0;
     foreach ($papers as $p) {
-        if (!empty($p['includedInJumbo'])) $jumboSelectedCount += getPaperStrength($p);
+        if (!empty($p['includedInJumbo'])) $jumboSelectedCount += reportStudentCount($p);
         if (empty($p['students'])) continue;
         $totalStudentsAll += count($p['students']);
-        $totalSeatedAll += $seated = seatedCount($p);
-        if ($seated < count($p['students'])) $pendingPapersCount++;
+        $totalSeatedAll += seatedCount($p);
     }
-    $assignedSum = seatedCount($activePaper ?? []);
-    $remainingCount = count($activePaper['students'] ?? []) - $assignedSum;
-    $canExportClass = $state['perspective'] === 'benches' ? !!$roomBenchViews : ($isAllSelected ? $totalSeatedAll > 0 : !empty($activePaper['assignments']));
-    return compact('papers','hallsMaster','editablePapers','activePaper','isAllSelected','occupancyMap','roomBenchViews',
-        'totalStudentsAll','totalSeatedAll','pendingPapersCount','jumboSelectedCount','assignedSum','remainingCount','canExportClass');
+    $remainingCount = count($activePaper['students'] ?? []) - seatedCount($activePaper ?? []);
+    $canExportClass = ($isAllSelected ? $totalSeatedAll > 0 : !empty($activePaper['assignments']));
+    return compact('papers','hallsMaster','editablePapers','activePaper','isAllSelected','occupancyMap',
+        'totalStudentsAll','totalSeatedAll','jumboSelectedCount','remainingCount','canExportClass');
 }
 function reportOptions($state, $kind) {
     ['jumboSessionName'=>$sessionName, 'jumboDate'=>$date, 'jumboTime'=>$time] = $state;

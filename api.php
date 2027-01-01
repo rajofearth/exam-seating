@@ -2,23 +2,23 @@
 declare(strict_types=1);
 require_once __DIR__.'/src/state.php';
 require_once __DIR__.'/src/xlsx.php';
+require_once __DIR__.'/src/plan_reader.php';
 require_once __DIR__.'/src/pdf_parser.php';
 
-function downloadSheet($kind, $state, $halls) {
+function downloadSheet($kind, $state) {
     $papers = $state['papers'];
     $active = $papers[activeIndex($state)] ?? [];
     $options = reportOptions($state, $kind);
     $class = trim(preg_replace('/[^A-Za-z0-9]+/', '_', $active['className'] ?? ''), '_') ?: 'CLASS';
-    if ($kind === 'benches') $rooms = buildRoomBenchViews($papers, $halls);
     [$name, $binary] = match ($kind) {
-        'benches' => ['ROOM_AB_BENCH_CHART', $rooms ? xlsxExportRoomPairing($rooms, $options) : null],
         'all-classes' => ['ALL_CLASSES_HALL_SHEETS', xlsxExportAllClassSheets(array_values(editablePapers($papers)))],
         'daily','jumbo' => [$kind === 'daily' ? 'Daily_Report_Seating' : 'SEATING_PLAN_JUMBO', xlsxExportJumbo($papers, $options)],
-        default => [$class.'_HALL', empty($active['assignments']) ? null : xlsxExportClassSheet($active)],
+        default => [null,null],
+        'class' => [$class.'_HALL', empty($active['assignments']) ? null : xlsxExportClassSheet($active)],
     };
     if ($binary === null) {
         http_response_code(400);
-        exit($kind === 'benches' ? 'No paired rooms to export.' : 'No assigned class selected.');
+        exit('No assigned class selected.');
     }
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     header("Content-Disposition: attachment; filename=\"$name.xlsx\"");
@@ -101,19 +101,14 @@ function changeState(&$s, &$halls, $action, $input) {
         case 'set_mode':
             if (in_array($input['mode'] ?? 'class', ['class','jumbo','daily'], true)) $s['mode'] = $input['mode'] ?? 'class';
             return;
-        case 'set_perspective': case 'focus_room': case 'focus_assignment': case 'set_hall_filter':
-            $view = match ($action) {
-                'focus_room'=>'benches', 'focus_assignment'=>'attendance', 'set_hall_filter'=>$s['perspective'], default=>$input['perspective'] ?? 'attendance'
-            };
-            if (!in_array($view, ['benches','attendance'], true)) return;
-            $s['perspective'] = $view;
-            $filter = (string)($input[match ($action) { 'focus_room'=>'hall', 'focus_assignment'=>'id', 'set_hall_filter'=>'filter', default=>'' }] ?? 'all');
+        case 'focus_assignment': case 'set_hall_filter':
+            $filter = (string)($input[$action === 'focus_assignment' ? 'id' : 'filter'] ?? 'all');
             return;
         case 'toggle_meta': $s['editingMeta'] = !$s['editingMeta']; return;
         case 'toggle_hall_modal': $s['showHallModal'] = !empty($input['open']); return;
         case 'set_pick_hall': $s['pickHallName'] = (string)($input['hallName'] ?? '32'); return;
         case 'set_pick_side': $s['pickHallSide'] = ($input['side'] ?? '') === 'B' ? 'B' : 'A'; return;
-        case 'clear_all': $s = EMPTY_SELECTION + ['papers'=>[]] + $s; return;
+        case 'clear_all': unset($s['planSheets'],$s['planSheet'],$s['planName']); $s = EMPTY_SELECTION + ['papers'=>[]] + $s; return;
         case 'select_paper': case 'jump_to_class':
             $s = EMPTY_SELECTION + $s;
             if ($action === 'jump_to_class') $s['mode'] = 'class';
@@ -135,33 +130,42 @@ function changeState(&$s, &$halls, $action, $input) {
             elseif ($field === 'jumboFaculty') $s[$field] = $value === 'arts-comm' ? $value : 'science';
             elseif (in_array($field,['jumboSessionName','jumboDate','jumboTime','jumboSemesterLine'],true)) $s[$field] = (string)$value;
             return;
-        case 'auto_assign_all':
-            $papers = autoAssignAllPapersAB($papers,$halls,!empty($input['preserve']));
-            $filter = 'all';
-            if ($s['mode'] === 'class' && count(editablePapers($papers)) > 1) $s = ['activePaperId'=>'all','perspective'=>'benches'] + $s;
+        case 'upload_plan':
+            $file = uploads($_FILES['files'] ?? [])->current();
+            if (!$file || strtolower(pathinfo($file['fileName'],PATHINFO_EXTENSION)) !== 'xlsx')
+                throw new RuntimeException('Choose an Excel plan (.xlsx).');
+            $sheets = readPlanSheets(file_get_contents($file['path']));
+            if (!$sheets) throw new RuntimeException('No plan sheet with Hall and Capacity columns found.');
+            $s['planSheets'] = $sheets;
+            $s['planName'] = $file['fileName'];
+            $s['planSheet'] = (string)array_key_first($sheets);
+            return 'Plan loaded. Check the selected sheet.';
+        case 'select_plan_sheet':
+            if (isset($s['planSheets'][$input['sheet']])) $s['planSheet'] = $input['sheet'];
             return;
-        case 'add_hall': case 'auto_fill_single':
+        case 'apply_plan':
+            $plan = $s['planSheets'][$s['planSheet'] ?? ''] ?? [];
+            $papers = assignFromPlan($papers,$plan,$halls,$before);
+            if (!$before['changes']) return 'Seats already match this sheet.';
+            $filter = 'all';
+            $s['activePaperId'] = 'all';
+            $assigned = array_sum($before['changes']);
+            $skipped = array_sum(array_map('getPaperStrength',editablePapers($papers))) - $before['matched'];
+            return "Assigned $assigned students.".($skipped ? " Skipped $skipped outside the plan." : '');
+        case 'add_hall':
             if ($active < 0) return;
             $p = &$papers[$active];
             $left = count($p['students']) - seatedCount($p);
-            $manual = $action === 'add_hall';
-            if (!$manual && $left <= 0) return;
-            if (!$manual && !$p['assignments']) $s['pickHallSide'] = pickBalancedSide($papers,$p['id']);
             $side = $s['pickHallSide'];
-            $rooms = array_column($halls,'capacity','name');
-            $pick = $s['pickHallName'];
-            if ($manual) $rooms = [$pick => $rooms[$pick] ?? 40];
-            $occupied = buildOccupancyMap($papers);
-            $own = array_column($p['assignments'],'hallName');
-            $before = count($own);
-            foreach ($rooms as $name => $capacity) {
-                $hallName = (string)$name;
-                if (!$manual && (!empty($occupied[$name][$side]) || in_array($hallName,$own,true))) continue;
-                $count = $left > 0 ? min($capacity,$left) : $capacity;
-                $p['assignments'][] = ['id'=>'hall-'.bin2hex(random_bytes(10))] + compact('hallName','side','count','capacity');
-                if (($left -= $count) <= 0) break;
-            }
-            return count($p['assignments']) === $before ? "No free Side $side rooms left" : null;
+            $hallName = $s['pickHallName'];
+            $capacity = array_column($halls,'capacity','name')[$hallName] ?? null;
+            if (!$capacity) throw new RuntimeException('Select an available hall.');
+            if ($left <= 0) throw new RuntimeException('Every student in this class has a seat.');
+            $deskOffset = nextDeskOffset($papers,$hallName,$side);
+            if ($deskOffset >= $capacity) throw new RuntimeException("Hall $hallName-$side is full. Choose another hall or side.");
+            $count = min($capacity-$deskOffset,$left);
+            $p['assignments'][] = ['id'=>'hall-'.bin2hex(random_bytes(10))] + compact('hallName','side','count','capacity','deskOffset');
+            return;
         case 'remove_assignment': case 'toggle_assignment_side': case 'step_assignment': case 'set_assignment_count':
             if ($action === 'remove_assignment' && $filter === $id) $filter = 'all';
             if ($active < 0) return;
@@ -169,8 +173,20 @@ function changeState(&$s, &$halls, $action, $input) {
             $i = array_search($id,array_column($rows,'id'),true);
             if ($i === false) return;
             if ($action === 'remove_assignment') array_splice($rows,$i,1);
-            elseif ($action === 'toggle_assignment_side') $rows[$i]['side'] = $rows[$i]['side'] === 'A' ? 'B' : 'A';
-            else $rows[$i]['count'] = max(0, $action === 'step_assignment' ? $rows[$i]['count'] + (int)($input['delta'] ?? 0) : (int)($input['count'] ?? 0));
+            else {
+                $row = $rows[$i];
+                $capacity = array_column($halls,'capacity','name')[$row['hallName']] ?? 0;
+                if ($action === 'toggle_assignment_side') {
+                    $row['side'] = $row['side'] === 'A' ? 'B' : 'A';
+                    $row['deskOffset'] = nextDeskOffset($papers,$row['hallName'],$row['side']);
+                } else {
+                    $row['count'] = $action === 'step_assignment' ? $row['count'] + (int)($input['delta'] ?? 0) : (int)($input['count'] ?? 0);
+                }
+                $limit = assignmentLimit($papers,$row,$capacity,count($papers[$active]['students'])-seatedCount($papers[$active])+$rows[$i]['count']);
+                if ($row['count'] < 1 || $row['count'] > $limit)
+                    throw new RuntimeException($limit>0 ? "Enter a count from 1 to $limit." : 'No seats available on that side.');
+                $rows[$i] = $row;
+            }
             return;
         case 'halls_add': case 'halls_reset': case 'halls_remove': case 'halls_update':
             $i = (int)($input['index'] ?? -1);
@@ -188,7 +204,7 @@ function changeState(&$s, &$halls, $action, $input) {
     }
 }
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-if ($method === 'GET' && ($_GET['action'] ?? '') === 'export') downloadSheet($_GET['kind'] ?? 'class',$state,$hallsMaster);
+if ($method === 'GET' && ($_GET['action'] ?? '') === 'export') downloadSheet($_GET['kind'] ?? 'class',$state);
 header('Content-Type: application/json; charset=utf-8');
 if (PHP_SAPI === 'cli-server' && !ini_get('zlib.output_compression')) ob_start('ob_gzhandler');
 $ok = true;
@@ -215,6 +231,5 @@ if ($partial && $action === 'toggle_hall_modal') exit(json_encode(['ok'=>true,'m
 $ctx = deriveViewContext($state,$hallsMaster);
 $rail = renderRailHtml($state,$ctx);
 if ($partial && in_array($action,['toggle_meta','set_pick_side','set_pick_hall'],true)) exit(json_encode(compact('ok','rail')));
-if ($ok && $action === 'auto_assign_all') $toast = 'Paired all classes on Side A & B across '.count($ctx['roomBenchViews']).' rooms';
 echo json_encode(compact('ok','toast','rail') + ['header'=>renderHeaderHtml($state,$ctx),
     'viewport'=>renderViewportHtml($state,$ctx),'modal'=>renderModalHtml($state,$hallsMaster)]);

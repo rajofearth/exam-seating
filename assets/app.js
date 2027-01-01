@@ -15,7 +15,7 @@ async function send(payload, focus = false, skipped = []) {
     const response = await fetch('api.php', { method: 'POST', headers: upload ? {} : json, body: upload ? payload : JSON.stringify(payload) });
     const data = await response.json();
     const active = document.activeElement;
-    const scroll = ['rail-slot','viewport-scroll'].map(id => [id, byId(id)?.scrollTop]);
+    const scroll = (['select_paper','set_mode','jump_to_class','set_hall_filter','focus_assignment'].includes(payload.action) ? [] : ['rail-slot','viewport-scroll','hall-scroll']).map(id => [id, byId(id)?.scrollTop]);
     for (const slot of ['header','rail','viewport','modal'])
       if (typeof data[slot] === 'string') byId(slot+'-slot').innerHTML = data[slot];
     for (const [id,top] of scroll) if (top && byId(id)) byId(id).scrollTop = top;
@@ -32,16 +32,16 @@ async function send(payload, focus = false, skipped = []) {
     toast(upload ? 'Upload failed — check file size (max 5.0 MB) and format.' : 'Request failed', true);
   }
 }
-function upload(files, jumbo = false) {
+function upload(files, action = 'upload_pdfs') {
   if (!files?.length) return;
   const form = new FormData(), skipped = [];
-  form.set('action', jumbo ? 'upload_jumbo' : 'upload_pdfs');
+  form.set('action', action);
   for (const file of files) {
     if (file.size > 5242880) skipped.push(file.name+' ('+(file.size/1048576).toFixed(1)+' MB)');
     else form.append('files[]', file);
   }
   if (!form.has('files[]')) return toast('File too large: '+skipped.join(', ')+' — max is 5.0 MB.', true);
-  toast(jumbo ? 'Importing files...' : 'Reading PDF...');
+  toast(action === 'upload_plan' ? 'Reading plan...' : 'Importing files...');
   send(form,false,skipped);
 }
 async function download(button) {
@@ -70,17 +70,20 @@ document.onclick = ({target}) => {
   const el = target.closest('[data-action],[data-trigger-upload]');
   if (!el || el.matches('input,select,:disabled')) return;
   const {triggerUpload, action} = el.dataset;
+  if (el.matches('.is-active, [aria-pressed="true"], .paper-item-all.is-selected')) return;
+  if (action === 'apply_plan') el.disabled = true;
+  if (action === 'clear_all' && !confirm('Clear all uploaded files and seat assignments? Your hall directory will stay.')) return;
   if (triggerUpload) return byId(triggerUpload).click();
   if (action === 'print') return window.print();
   if (action === 'export') return download(el);
   if (action === 'load_samples') toast('Loading 3 sample PDFs...');
-  send({...el.dataset});
+  send({...el.dataset}).finally(() => { if (action === 'apply_plan' && el.isConnected) el.disabled = false; });
 };
 document.onchange = ({target: el}) => {
   const {action,paperMeta,jumboMeta,id} = el.dataset;
   const value = el.type === 'checkbox' ? el.checked : el.value;
   if (el.type === 'file') {
-    upload(el.files,el.id === 'jumbo-upload-input');
+    upload(el.files, el.id === 'plan-upload-input' ? 'upload_plan' : el.id === 'jumbo-upload-input' ? 'upload_jumbo' : 'upload_pdfs');
     el.value = '';
   } else if (paperMeta || jumboMeta) send({action:paperMeta?'update_paper_meta':'update_jumbo_meta',field:paperMeta||jumboMeta,id,value},true);
   else if (action) send({...el.dataset, [el.name]:value}, el.type === 'number');
