@@ -281,20 +281,34 @@ function xlsxExportJumbo(array $papers, array $opts): string {
     $ws->row(22, $total, 21);
     return xlsxBuildWorkbook([$ws]);
 }
+function xlsxText($node): string {
+    $text = (string)$node->t;
+    foreach ($node->r as $run) $text .= $run->t;
+    return $text;
+}
+function xlsxStrings($zip): array {
+    $shared = @simplexml_load_string($zip['xl/sharedStrings.xml'] ?? '', SimpleXMLElement::class, LIBXML_NONET);
+    $strings = [];
+    if ($shared) foreach ($shared->si as $si) $strings[] = xlsxText($si);
+    return $strings;
+}
+function xlsxCells($row,$strings,$columns): array {
+    $cells = array_fill_keys($columns,'');
+    $i = 0;
+    foreach ($row->c as $cell) {
+        $col = isset($cell['r']) ? rtrim(strtoupper((string)$cell['r']),'0123456789') : chr(65+$i);
+        $i++;
+        if (isset($cells[$col])) $cells[$col] = trim(match ((string)$cell['t']) {
+            's' => $strings[(int)$cell->v] ?? '',
+            'inlineStr' => xlsxText($cell->is),
+            default => (string)$cell->v,
+        });
+    }
+    return $cells;
+}
 function xlsxParseClassFile(string $binary, string $fileName): array {
     $zip = pureZipRead($binary);
-    if (empty($zip)) {
-        throw new RuntimeException('Could not read Excel archive: ' . $fileName);
-    }
-    $text = static function ($node): string {
-        if (isset($node->t)) return (string)$node->t;
-        $value = '';
-        foreach ($node->r as $run) $value .= $run->t;
-        return $value;
-    };
-    $sharedStrings = [];
-    $sst = @simplexml_load_string($zip['xl/sharedStrings.xml'] ?? '');
-    if ($sst !== false) foreach ($sst->si as $si) $sharedStrings[] = $text($si);
+    $strings = xlsxStrings($zip);
     $sheets = preg_grep('#^xl/worksheets/sheet\d+\.xml$#', array_keys($zip));
     if (!$sheets) throw new RuntimeException('No worksheet found in Excel file: ' . $fileName);
     $wsXml = @simplexml_load_string($zip['xl/worksheets/sheet1.xml'] ?? $zip[reset($sheets)]);
@@ -308,20 +322,7 @@ function xlsxParseClassFile(string $binary, string $fileName): array {
     $hall = '';
     $index = -1;
     foreach ($wsXml->sheetData->row as $row) {
-        $cells = [];
-        $i = -1;
-        foreach ($row->c as $c) {
-            ++$i;
-            $col = isset($c['r']) ? rtrim(strtoupper((string)$c['r']),'0123456789') : chr(65+$i);
-            if ($col !== 'A' && $col !== 'D') continue;
-            $cells[$col] = trim(match ((string)$c['t']) {
-                's' => $sharedStrings[(int)$c->v] ?? '',
-                'inlineStr' => $text($c->is),
-                default => (string)$c->v,
-            });
-        }
-        $first = $cells['A'] ?? '';
-        $seat = $cells['D'] ?? '';
+        ['A'=>$first,'D'=>$seat] = xlsxCells($row,$strings,['A','D']);
         if (preg_match('/^Hall\s*No\.?\s*(.*)/i', $first, $m)) {
             $hall = trim($m[1]);
             $index = count($summaryRows);
