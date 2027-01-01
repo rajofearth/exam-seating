@@ -44,17 +44,24 @@ function upload(files, jumbo = false) {
   toast(jumbo ? 'Importing files...' : 'Reading PDF...');
   send(form,false,skipped);
 }
-function download(button) {
-  const original = button.innerHTML, label = button.querySelector('.export-label');
-  label.textContent = 'Building...';
-  location.href = 'api.php?action=export&kind='+encodeURIComponent(button.dataset.kind);
-  setTimeout(() => {
-    label.textContent = 'Downloaded';
-    const icon = button.querySelector('svg');
-    icon.setAttribute('stroke-width','2.4');
-    icon.innerHTML = '<polyline points="20 6 9 17 4 12"/>';
-  },450);
-  setTimeout(() => button.innerHTML = original,2050);
+async function download(button) {
+  const label = button.querySelector('.export-label'), original = label.textContent;
+  button.disabled = true;
+  label.textContent = 'Preparing Excel...';
+  try {
+    const response = await fetch('api.php?action=export&kind='+encodeURIComponent(button.dataset.kind));
+    if (!response.ok || !response.headers.get('Content-Type')?.includes('spreadsheetml')) throw new Error();
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'Seating.xlsx';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href),60000);
+  } catch {
+    toast('Excel export failed. Check the selected classes and try again.',true);
+  } finally {
+    label.textContent = original;
+    button.disabled = false;
+  }
 }
 const closeModal = () => send({ action:'toggle_hall_modal', open:false });
 document.onkeydown = e => e.key === 'Escape' && byId('hall-modal') && closeModal();
