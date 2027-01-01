@@ -48,3 +48,26 @@ function getSamplePdfFiles(): array {
 const PAPER_DEFAULTS = ['examTitle'=>'End Semester Examination (UG) October/ November-2026',
     'semesterLine'=>'First Year Semester I (Regular)', 'sessionName'=>'Morning Session', 'facultyLines'=>SCIENCE_FACULTY_LINES,
     'students'=>[], 'assignments'=>[], 'includedInJumbo'=>true];
+
+// A re-export can change PDF bytes while preserving the roster and sitting.
+function rosterKey($paper) {
+    $source = $paper['_original'] ?? $paper;
+    return hash('sha256',serialize([$source['courseCode'],$source['date'],$source['time'],$paper['students']]));
+}
+function uniquePapers($papers) {
+    $kept = $seen = [];
+    foreach ($papers as $paper) {
+        $key = !empty($paper['students']) ? rosterKey($paper) : ($paper['_source'] ?? $paper['id']);
+        if (isset($seen[$key])) {
+            $i = $seen[$key];
+            if (empty($paper['assignments']) && !empty($paper['includedInJumbo']) && !array_diff_assoc($paper['_original'] ?? [],$paper)) continue;
+            if (empty($kept[$i]['assignments']) && !empty($kept[$i]['includedInJumbo']) && !array_diff_assoc($kept[$i]['_original'] ?? [],$kept[$i])) {
+                $kept[$i] = $paper;
+                continue;
+            }
+        }
+        $seen[$key] = count($kept);
+        $kept[] = $paper;
+    }
+    return $kept;
+}

@@ -119,15 +119,14 @@ if (is_dir($sampleDir)) {
     }
 }
 
-// Reimporting a paper must use the source fields and a fresh identity.
-$source = parseAttendancePdf('%PDF-test', 'paper.pdf');
-$edited = ['className' => 'Edited', 'assignments' => [['count' => 1]], 'includedInJumbo' => false] + $source;
-$again = parseAttendancePdf('%PDF-test', 'paper.pdf', [$edited]);
-assertTrue($again['id'] !== $source['id'], 'Reimport creates a new paper');
-unset($source['id'], $again['id']);
-assertTrue($again == $source, 'Reimport resets edits, assignments and inclusion');
-$changed = parseAttendancePdf('%PDF-changed', 'paper.pdf', [$edited]);
-assertTrue($changed['_source'] !== $source['_source'], 'Changed file with same name invalidates cache');
+// Identical content keeps the already assigned copy, even after a rename.
+$copy = ['id'=>'copy','fileName'=>'renamed.pdf','assignments'=>[],'includedInJumbo'=>true] + $paper;
+assertEq(uniquePapers([$paper,$copy]),[$paper],'Skip renamed copies');
+assertEq(uniquePapers([$copy,$paper]),[$paper],'Retain the seated version of a duplicate');
+$otherRoster = $copy;
+$otherRoster['students'][0]['seatNo'] = 'DIFFERENT';
+assertEq(count(uniquePapers([$paper,$otherRoster])),2,'Different rosters keep separate records');
+assertEq(count(uniquePapers([$paper,['date'=>'Another date']+$copy])),2,'Separate exam dates stay distinct');
 
 // 5. Parse real BCS HALL.xlsx fixture
 $bcsXlsxPath = $root . '/sample-data/BCS HALL.xlsx';

@@ -46,31 +46,47 @@ function importPapers(&$state, $action) {
     $files = $samples ? getSamplePdfFiles() : uploads($_FILES['files'] ?? []);
     if (!$files) throw new RuntimeException('Sample PDFs were not found in public/sample/test-pdfs or sample-data/test-pdfs.');
     $added = [];
+    $duplicates = 0;
+    $seen = array_fill_keys(array_column($state['papers'],'_source'),true);
+    $rosters = array_fill_keys(array_map('rosterKey',editablePapers($state['papers'])),true);
     foreach ($files as ['fileName'=>$name, 'path'=>$path]) {
         $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
         if (!$jumbo && $ext !== 'pdf') throw new RuntimeException("$name is not a PDF file.");
         $bytes = @file_get_contents($path);
         if ($bytes === false || $bytes === '') continue;
-        $added[] = match ($ext) {
-            'pdf' => parseAttendancePdf($bytes, $name, $state['papers'], $samples),
+        $key = hash('sha512',$bytes);
+        if (isset($seen[$key])) { $duplicates++; continue; }
+        $seen[$key] = true;
+        $paper = match ($ext) {
+            'pdf' => parseAttendancePdf($bytes, $name),
             'xls','xlsx' => xlsxParseClassFile($bytes, $name),
             default => throw new RuntimeException("$name must be a .pdf or .xlsx file."),
         };
+        if ($ext === 'pdf') {
+            if (!$paper['students']) throw new RuntimeException("No attendance rows found in $name.");
+            $roster = rosterKey($paper);
+            if (isset($rosters[$roster])) { $duplicates++; continue; }
+            $rosters[$roster] = true;
+        }
+        $paper['_source'] = $key;
+        $added[] = $paper;
     }
     $n = count($added);
+    $notice = $duplicates ? ' Skipped '.$duplicates.($duplicates===1?' duplicate.':' duplicates.') : '';
+    if (!$n && $duplicates) return 'Already uploaded.'. $notice;
     if (!$n) throw new RuntimeException($samples ? 'Could not read sample PDF files.' : ($jumbo ? 'No valid PDF or Excel files uploaded.' : 'No valid PDF files uploaded.'));
     $first = $added[0];
     if (!$jumbo && ($samples || !$state['papers']))
         foreach (['sessionName','date','time','semesterLine'] as $field) $state['jumbo'.ucfirst($field)] = $first[$field];
     array_push($state['papers'], ...$added);
-    if ($jumbo) return "Added $n ".($n === 1 ? 'file' : 'files').' to Jumbo';
+    if ($jumbo) return "Added $n ".($n === 1 ? 'file' : 'files').' to Jumbo.'.$notice;
     $state['mode'] = 'class';
     $state['selectedHallFilter'] = 'all';
     $state['activePaperId'] = $samples || count(editablePapers($state['papers'])) > 1 ? 'all' : $first['id'];
-    if ($samples) $state = ['perspective'=>'attendance','jumboFaculty'=>'science'] + $state;
+    if ($samples) $state = ['jumboFaculty'=>'science'] + $state;
     else $state['pickHallSide'] = pickBalancedSide($state['papers'], $first['id']);
     $label = $samples ? "$n sample PDFs" : ($n === 1 ? $first['fileName'] : "$n PDFs");
-    return "Loaded $label (".array_sum(array_map('getPaperStrength',$added)).' students)';
+    return "Loaded $label (".array_sum(array_map('getPaperStrength',$added)).' students)'.$notice;
 }
 function changeState(&$s, &$halls, $action, $input) {
     $id = (string)($input['id'] ?? '');

@@ -19,22 +19,20 @@ function bench(string $name, callable $fn, int $batch = 1): void {
     sort($times);
     printf("%-22s %9.4f ms median\n", $name, $times[7]);
 }
-$read = static function ($previous = [], $sample = true) use ($files) {
+$read = static function () use ($files) {
     $papers = [];
-    foreach ($files as $name => $bytes) $papers[] = parseAttendancePdf($bytes, $name, $previous, $sample);
+    foreach ($files as $name => $bytes) $papers[] = parseAttendancePdf($bytes, $name);
     return $papers;
 };
 $papers = $read();
-$uploads = $read([], false);
+
 $halls = defaultDeogiriHalls();
 $assign = fn() => autoAssignAllPapersAB($papers, $halls);
 $assigned = $assign();
 $rooms = buildRoomBenchViews($assigned, $halls);
 if (count($rooms) !== 7 || array_sum(array_column($rooms, 'totalStudents')) !== 403) throw new RuntimeException('Unexpected seating');
-bench('First sample parse', $read);
-bench('Repeat sample parse', fn() => $read($papers));
-bench('First upload parse', fn() => $read([], false));
-bench('Repeat upload parse', fn() => $read($uploads, false));
+bench('Parse PDFs', $read);
+bench('Roster identity', fn() => array_map('rosterKey',$papers));
 bench('Assign', $assign, 100);
 bench('Room views', fn() => buildRoomBenchViews($assigned, $halls), 20);
 bench('Class', fn() => xlsxExportClassSheet($assigned[0]));

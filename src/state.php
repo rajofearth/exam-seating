@@ -11,6 +11,11 @@ const DEFAULTS = EMPTY_SELECTION + [
 ];
 $state = &$_SESSION['deogiri_state'];
 $state = (is_array($state) ? $state : []) + DEFAULTS;
+if (!isset($state['deduplicated'])) {
+    $state['papers'] = uniquePapers($state['papers']);
+    $state['deduplicated'] = true;
+    if (!in_array($state['activePaperId'],array_column($state['papers'],'id'),true)) $state = EMPTY_SELECTION + $state;
+}
 $hallsMaster = loadSavedHalls();
 function editablePapers($papers) { return array_filter($papers, fn($p) => !empty($p['students'])); }
 function activeIndex($state) {

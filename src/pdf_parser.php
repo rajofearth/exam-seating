@@ -2,12 +2,8 @@
 declare(strict_types=1);
 require_once __DIR__ . '/data.php';
 const PAPER_FIELDS = ['className', 'courseCode', 'courseName', 'semesterLine', 'date', 'time'];
-function parseAttendancePdf(string $binary, string $fileName, array $papers = [], bool $trustedSample = false): array {
-    // Only reuse the original import, never edited fields, room assignments or IDs.
+function parseAttendancePdf(string $binary, string $fileName): array {
     $id = 'pdf-' . bin2hex(random_bytes(12));
-    $key = hash($trustedSample ? 'xxh128' : 'sha512', $binary);
-    foreach ($papers as $paper) if (($paper['_source']??null)===$key && $paper['fileName']===$fileName)
-        return ['id'=>$id,'assignments'=>[],'includedInJumbo'=>true] + $paper['_original'] + $paper;
     $objects = pdfExtractObjects($binary);
     $allLines = $fonts = [];
     foreach (pdfCollectPageIds($objects) as $pageId) {
@@ -39,7 +35,7 @@ function parseAttendancePdf(string $binary, string $fileName, array $papers = []
     $isArtsOrComm = (bool) preg_match('/\b(B\.A\.|B\.Com|BBA|BCA\s*M|BFSI|Music|Theatre)\b/i', $className);
     $date = pdfNormalizeDate($rawDate);
     $original = compact('className','courseCode','courseName','semesterLine','date','time');
-    return compact('id','fileName','students') + $original + ['_source'=>$key,'_original'=>$original,
+    return compact('id','fileName','students') + $original + ['_original'=>$original,
         'sessionName'=>$isAfternoon ? 'Afternoon Session' : 'Morning Session',
         'facultyLines'=>$isArtsOrComm ? ARTS_COMMERCE_FACULTY_LINES : SCIENCE_FACULTY_LINES] + PAPER_DEFAULTS;
 }
