@@ -8,22 +8,22 @@ const SCIENCE_FACULTY_LINES = [
 const ARTS_COMMERCE_FACULTY_LINES = ['B.A. / B.Voc. Music / B.Voc. Theatre & Stage Craft',
     'B.Com. / B.Com. Banking, Financial Services & Insurance / BCA Management'];
 // Per-side capacities, in the order of the college hall register.
-const ROOMS = [
-    'Main' => [32=>25, 41=>40, 42=>47, 43=>32, 45=>26, 46=>29, 47=>28, 48=>28, 50=>25, 51=>30, 52=>45, 53=>45, 54=>29, 55=>31, 56=>28],
-    'First Floor' => [105=>34, 106=>38, 107=>42, 108=>30, 110=>37, 111=>45, 112=>39, 113=>32],
-    'BT Building' => ['BT SEM 1'=>47, 'BT SEM 2'=>40, 'BT LEC 1'=>66, 'BT LEC 2'=>47, 'BT LEC 3'=>37, 'BT LEC 4'=>36, 'BT LEC 5'=>44, 'BT LEC 6'=>43],
-    'New Wing' => [127=>25, 128=>40, 131=>56, 132=>42, 84=>30],
-    'Junior' => ['JR 63'=>39, 'JR 64'=>45, 'JR 65'=>48],
+const HALLS = [
+    'Arts' => [32=>25,41=>40,42=>45,43=>30,45=>30,46=>25,47=>30,48=>30,50=>25,51=>30,52=>40,53=>40,54=>30,55=>30,56=>30],
+    'Commerce' => [105=>35,106=>40,107=>40,108=>30,110=>35,111=>40,112=>40,113=>30],
+    'Science' => [127=>25,128=>40,131=>55,132=>40,'84-B'=>30],
+    'Biotechnology' => ['Biot Seminar 1'=>45,'Biot Seminar 2'=>40,'Biot Lect 1'=>65,'Biot Lect 2'=>45,'Biot Lect 3'=>40,'Biot Lect 4'=>35,'Biot Lect 5'=>45,'Biot Lect 6'=>44],
+    'Junior' => [63=>40,64=>45,65=>45],
 ];
 function defaultDeogiriHalls(): array {
     $halls = [];
-    foreach (ROOMS as $wing => $rooms) foreach ($rooms as $name => $capacity)
+    foreach (HALLS as $wing => $rooms) foreach ($rooms as $name => $capacity)
         $halls[] = ['name'=>(string)$name, 'capacity'=>$capacity, 'wing'=>$wing];
     return $halls;
 }
 function hallEntry(array $row): array {
     return ['name'=>trim((string)($row['name'] ?? '')), 'capacity'=>max(1,(int)($row['capacity'] ?? 30)),
-            'wing'=>isset(ROOMS[$row['wing'] ?? '']) ? $row['wing'] : 'Main'];
+            'wing'=>isset(HALLS[$row['wing'] ?? '']) ? $row['wing'] : 'Arts'];
 }
 function loadSavedHalls(): array {
     $rows = json_decode(@file_get_contents(APP_ROOT.'/storage/halls.json') ?: '[]', true);
@@ -32,7 +32,7 @@ function loadSavedHalls(): array {
 }
 function saveHalls(array $halls): void {
     if (!is_dir(APP_ROOT.'/storage')) @mkdir(APP_ROOT.'/storage', 0775, true);
-    file_put_contents(APP_ROOT.'/storage/halls.json', json_encode(array_values($halls), JSON_PRETTY_PRINT), LOCK_EX);
+    if (file_put_contents(APP_ROOT.'/storage/halls.json', json_encode(array_values($halls), JSON_PRETTY_PRINT), LOCK_EX) === false) throw new RuntimeException('Could not save the hall directory.');
 }
 function getSamplePdfFiles(): array {
     $files = [];

@@ -306,7 +306,7 @@ function renderViewportHtml($state,$ctx) {
 function renderModalHtml($state,$hallsMaster) {
     if (!$state['showHallModal']) return '';
     $options = $rows = '';
-    foreach (array_keys(ROOMS) as $w) $options .= option($w,'BT Building',$w);
+    foreach (array_keys(HALLS) as $w) $options .= option($w,'Biotechnology',$w);
     foreach ($hallsMaster as $i=>$hall) $rows .= '<tr><td class="t-bold-sm">'.h($hall['name']).'</td><td class="t-secondary">'.h($hall['wing']).'</td>'
         .'<td class="t-right"><input type="number" min="1" max="200" value="'.(int)$hall['capacity'].'" class="cap-cell-input tabular" name="capacity" data-action="halls_update" data-index="'.$i.'"></td>'
         .'<td class="t-right">'.removeButton('halls_remove',(string)$i,$hall['name']).'</td></tr>';

@@ -32,7 +32,7 @@ $root = dirname(__DIR__);
 // 1. Deogiri hall master
 $totalCap = array_reduce($halls, static fn (int $s, array $h): int => $s + $h['capacity'], 0);
 assertEq(count($halls), 39, 'Exact 39 Deogiri halls');
-assertEq($totalCap, 1470, 'Exact 1,470 seats per side');
+assertEq($totalCap, 1449, 'Exact 1,449 seats per side');
 
 // 2. Slicing preserves seat-number gaps
 $paper = [
