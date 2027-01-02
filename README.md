@@ -70,15 +70,14 @@ The command supplies the upload settings explicitly for the development server. 
 
 ### 2.2 Procedure for one sitting
 
-1. **Examine the directory.** Open **Rooms**. Check the hall names, wings and places per side. Add or remove rooms as required. Reset defaults restores the college register for all users of this installation.
-2. **Enter the papers.** In **Class & rooms**, choose or drop the attendance PDFs for one sitting. Compare each imported strength with the printed total. Select a paper and use **Edit sheet header** to correct the class, course code, course name, semester, date or time.
-3. **Allot the rooms.** Select **Auto-assign all**. Inspect the number left over. In the room view, compare the classes on sides A and B. Select an individual paper to add a hall, switch sides, alter a count, remove an allotment or fill the balance automatically.
-4. **Inspect the registers.** Switch between **Room A/B benches** and **Attendance sheets**. Select a room or hall to inspect it. Compare the first and last candidates with the original register, particularly where a class changes rooms.
-5. **Prepare the consolidated plan.** Open **Jumbo plan**. Include the required papers, add any completed class workbooks and select the faculty, semester, session, date and time. The serial-number column is optional.
-6. **Reconcile the figures.** Open **Daily report**. Check the hall counts against the class strengths. Investigate every unassigned entry and every warning before printing.
-7. **Preserve the result.** Print the required view or export the workbook. Save the files before clearing the session. Changing an allotment later requires a fresh export.
+1. In **Halls**, confirm the hall names and bench counts per side. This directory is shared across sessions.
+2. In **Classes & halls**, upload the Excel seating plan and choose a sheet. Use **Add attendance PDFs** or **Add folder**. Folder selection includes PDFs in subfolders. Only choose a folder intended for this exam.
+3. Open **Review files** if it appears. Check the original document, class, course code, subject, date and time before saving a correction. Suggestions do not change the original file. Scanned pages require a readable text PDF.
+4. Check **Missing PDFs** and **Outside plan**. The app uses the class to distinguish papers sharing a code. It also checks roster size. Each plan row allocates seats by count or by the first and last seat number, in PDF order.
+5. Select **Apply plan**. Check the filled count before exporting. A partial plan can leave gaps for missing PDFs. Select a class to inspect its hall assignments. Search by class, subject, code, filename or hall.
+6. Check **Jumbo plan** and **Daily report**. Export all three workbooks before switching to the next sitting. Save each sitting in its own folder because the download names repeat.
 
-The browser skips individual files exceeding 5 MiB and reports their names. A mixed selection can still submit the smaller files. PHP also limits the entire request to 16 MiB under the settings above. Multipart form data contributes to that total. Split a large selection into smaller batches.
+The app sends up to 15 files and 7 MiB of file data in each request. The per-file limit is 5 MiB or the PHP upload limit, whichever is lower. Retrying the same selection skips duplicates. See the [large exam test](tests/large/README.md) for a reproducible example.
 
 **A note on samples.** The public checkout omits student records. The sample button requires the three local PDFs named in [getSamplePdfFiles](src/data.php). A missing-samples message on a fresh checkout is expected. Ordinary uploads work independently of these files.
 
@@ -180,7 +179,7 @@ For a character of width 500 in a font whose width unit is one thousandth of the
 
 The four particulars are the serial number, PRN, name and seat number. The current pattern expects one to four serial digits, seven to fourteen PRN digits, a name and an uppercase seat identifier beginning with at least two letters followed by at least four letters or digits.
 
-The reader infers the class from the heading or filename, derives the year from the semester and selects a session from the time. Missing particulars can acquire preset values, including 30 October 2026 and the course code `DSC-1/COURSE/101`. **Compare every heading and strength with the source.** A readable heading alone gives no assurance that all rows were recognised.
+The reader infers the class from the heading or filename, derives the year from the semester and selects a session from the time. The reader accepts mixed-case course labels and missing colons. Unclear codes and conflicting details appear in file review. **Compare every heading and strength with the source.** A readable heading alone gives no assurance that all rows were recognised.
 
 ## V. The allotment of seats
 
@@ -270,7 +269,7 @@ An XLSX file is a ZIP archive containing related XML documents. The project supp
 
 The object `XlsxSheet` assigns row numbers as the writer proceeds. It writes text as inline strings, quantities as numbers and totals as formulas. A heading may extend across several columns. A class occupying several halls has its common particulars merged vertically in the consolidated statement. This places its strength in one cell, so a SUM formula counts the class once.
 
-The function `pureZipBuild` compresses each part, calculates its CRC-32 checksum and records its sizes and position. It writes a local header for each entry, a central directory and an end record. The spreadsheet application uses this directory to locate the XML documents. The formulas have no precomputed result, so a viewer without recalculation may show an empty total.
+The function `pureZipBuild` compresses each part, calculates its CRC-32 checksum and records its sizes and position. It writes a local header for each entry, a central directory and an end record. The spreadsheet application uses this directory to locate the XML documents. The exported totals include cached results for viewers that skip recalculation.
 
 ### 6.3 Reading a completed workbook
 
@@ -278,7 +277,7 @@ The reverse operation serves a narrower purpose. `pureZipRead` locates the direc
 
 The resulting record contains a count and two endpoints for each hall. It can enter the consolidated statements. It cannot supply the missing names and PRNs required for an individual attendance register. For reassignment, obtain the original PDF.
 
-The file chooser permits the older `.xls` suffix. The reader requires an OOXML archive. Save a genuine binary XLS workbook as XLSX before import. Renaming the extension alone does not convert the file.
+The reader requires an OOXML archive. Save a genuine binary XLS workbook as XLSX before import. Renaming the extension alone does not convert the file.
 
 ### 6.4 Printing
 
