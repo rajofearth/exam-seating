@@ -220,7 +220,8 @@ function changeState(&$s, &$halls, $action, $input, &$stats = null) {
                 if (!$course['uploads']) continue;
                 $i = $course['uploads'][0];
                 $p = $papers[$i];
-                foreach (['className'=>$course['className'],'semesterLine'=>$heading['semesterLine'] ?? ''] as $key=>$value) {
+                $semester = empty($heading['mixedSemesters']) ? ($heading['semesterLine'] ?? '') : '';
+                foreach (['className'=>$course['className'],'semesterLine'=>$semester] as $key=>$value) {
                     if ($value !== '' && $p[$key] === ($p['_original'][$key] ?? null)) $p[$key] = $value;
                 }
                 if (!empty($heading['facultyLines'])) $p['facultyLines'] = $heading['facultyLines'];

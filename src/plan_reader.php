@@ -42,8 +42,9 @@ function readPlanSheets(string $bytes, ?array &$headings = null): array {
                 $line = preg_replace('/\s+/', ' ', $cells['A']);
                 $header[] = $line;
                 if (strcasecmp($line,'SEATING ARRANGEMENT') === 0) $readingFaculty = true;
-                elseif (preg_match('/\bYear Semester\b/i',$line)) {
+                elseif (preg_match('/\b(?:Year Semester|Multiple Semesters)\b/i',$line)) {
                     $headings[$title] = ['semesterLine'=>$line,'facultyLines'=>$facultyLines];
+                    if (stripos($line,'Multiple Semesters') !== false) $headings[$title]['mixedSemesters'] = true;
                     $readingFaculty = false;
                 } elseif ($readingFaculty && $line !== '') $facultyLines[] = $line;
                 continue;

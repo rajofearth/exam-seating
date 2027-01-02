@@ -283,7 +283,8 @@ function pdfInferSemesterLine(string $headerText): string {
     $token = strtoupper($m[1] ?? 'I');
     $sem = is_numeric($token) ? (int)$token : array_search($token, $roman, true);
     $year = ['First','Second','Third'][intdiv($sem-1, 2)];
-    return "$year Year Semester {$roman[$sem]} (Regular)";
+    $type = preg_match('/\b(?:Repeater|Backlog)\b/i', $headerText) ? 'Repeater' : 'Regular';
+    return "$year Year Semester {$roman[$sem]} ($type)";
 }
 function pdfInferClassName(string $headerText, string $fileName, array $students = []): string {
     // Shared papers can have a generic heading for several programmes. Only
