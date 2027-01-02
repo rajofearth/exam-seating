@@ -47,7 +47,7 @@ function importPapers(&$state, $action, &$stats) {
     $files = $samples ? getSamplePdfFiles() : uploads($_FILES['files'] ?? []);
     if (!$files) throw new RuntimeException('Sample PDFs were not found in public/sample/test-pdfs or sample-data/test-pdfs.');
     $added = $repaired = [];
-    $duplicates = 0;
+    $duplicates = $failed = 0;
     $seen = [];
     foreach ($state['papers'] as $i=>$existing) {
         if (isset($existing['_source'])) $seen[$existing['_source']] = $i;
@@ -57,21 +57,30 @@ function importPapers(&$state, $action, &$stats) {
         $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
         if (!$jumbo && $ext !== 'pdf') throw new RuntimeException("$name is not a PDF file.");
         $bytes = @file_get_contents($path);
-        if ($bytes === false || $bytes === '') throw new RuntimeException("Cannot read $name. Check that the file is not empty.");
+        if ($bytes === false || $bytes === '') {
+            $state['failedUploads'][$name] = 'Empty or unreadable file. Choose a new copy.';
+            $failed++;
+            continue;
+        }
         $key = hash('sha512',$bytes);
         $index = $seen[$key] ?? -1;
         $old = $state['papers'][$index] ?? null;
         // Re-read the same file when an older import saved placeholder headers.
         $repair = $old && $ext === 'pdf' && ($old['_original']['courseCode'] ?? '') === 'DSC-1/COURSE/101';
-        if (isset($seen[$key]) && !$repair) { $duplicates++; continue; }
-        $seen[$key] = -1;
+        if (isset($seen[$key]) && !$repair) { unset($state['failedUploads'][$name]); $duplicates++; continue; }
         $paper = match ($ext) {
             'pdf' => parseAttendancePdf($bytes, $name),
             'xls','xlsx' => xlsxParseClassFile($bytes, $name),
             default => throw new RuntimeException("$name must be a .pdf or .xlsx file."),
         };
         if ($ext === 'pdf') {
-            if (!$paper['students']) throw new RuntimeException("No attendance rows found in $name.");
+            if (!$paper['students']) {
+                $state['failedUploads'][$name] = 'No student rows found. Upload a text PDF with PRNs and seat numbers.';
+                $failed++;
+                continue;
+            }
+            unset($state['failedUploads'][$name]);
+            $seen[$key] = -1;
             $roster = rosterKey($paper);
             if (isset($rosters[$roster])) { $duplicates++; continue; }
             $rosters[$roster] = true;
@@ -84,14 +93,17 @@ function importPapers(&$state, $action, &$stats) {
                 continue;
             }
         }
+        $seen[$key] = -1;
         $paper['_source'] = $key;
         $added[] = $paper;
     }
     $n = count($added);
     $stats = ['added'=>$n,'students'=>array_sum(array_map('getPaperStrength',$added)),
-        'duplicates'=>$duplicates,'repaired'=>count($repaired)];
+        'duplicates'=>$duplicates,'repaired'=>count($repaired),'failed'=>$failed];
     foreach ($repaired as $i=>$paper) $state['papers'][$i] = $paper;
     $notice = $duplicates ? ' Skipped '.$duplicates.($duplicates===1?' duplicate.':' duplicates.') : '';
+    if ($failed) $notice .= " Could not import $failed files.";
+    if (!$n && $failed) return trim($notice);
     if ($repaired) $notice .= ' Updated headers in '.count($repaired).' PDFs.';
     if (!$n && $repaired) return trim($notice);
     if (!$n && $duplicates) return 'Already uploaded.'. $notice;
@@ -143,6 +155,7 @@ function changeState(&$s, &$halls, $action, $input, &$stats = null) {
         case 'set_pick_hall': $s['pickHallName'] = (string)($input['hallName'] ?? '32'); return;
         case 'set_pick_side': $s['pickHallSide'] = ($input['side'] ?? '') === 'B' ? 'B' : 'A'; return;
         case 'clear_all':
+            unset($s['failedUploads']);
             unset($s['planSheets'],$s['planSheet'],$s['planName'],$s['planHeadings'],$s['planFacultyLines']);
             if ($s['jumboFaculty'] === 'plan') $s['jumboFaculty'] = 'science';
             $s = EMPTY_SELECTION + ['papers'=>[]] + $s;
@@ -162,6 +175,19 @@ function changeState(&$s, &$halls, $action, $input, &$stats = null) {
             }
             return;
         case 'toggle_jumbo_include': if ($idx !== false) $papers[$idx]['includedInJumbo'] = !empty($input['checked']); return;
+        case 'dismiss_failed':
+            unset($s['failedUploads'][$id]);
+            return;
+        case 'correct_header':
+            if ($idx === false) throw new RuntimeException('File no longer in this sitting.');
+            $fields = [];
+            foreach (['className','courseCode','courseName'] as $key) {
+                $fields[$key] = trim((string)($input[$key] ?? ''));
+                if ($fields[$key] === '') throw new RuntimeException('Fill in the class, course code and name.');
+            }
+            $fields['courseCode'] = strtoupper($fields['courseCode']);
+            $papers[$idx] = $fields + $papers[$idx];
+            return 'Header updated. Check the plan before applying.';
         case 'update_paper_meta': if ($idx !== false && in_array($field,PAPER_FIELDS,true)) $papers[$idx][$field] = (string)$value; return;
         case 'update_jumbo_meta':
             if ($field === 'includeSrNo') $s[$field] = (bool)$value;

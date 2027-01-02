@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/data.php';
 require_once __DIR__ . '/allocator.php';
 require_once __DIR__ . '/plan.php';
+require_once __DIR__ . '/review.php';
 function h(string|int|float|null $val): string {
     return htmlspecialchars((string) ($val ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
@@ -195,8 +196,9 @@ function renderRailHtml($state,$ctx) {
     $searchEmpty = ($n > 0 || $missingRows)
         ? '<p class="empty-hint search-empty" id="class-search-empty" hidden>No matching classes.</p>'
         : '';
-    $first = section('Classes',($n || $listed)?'<button type="button" class="link-muted" data-action="clear_all">Clear all</button>':'',
-        $progress.actionButton('upload','btn-surface btn-block','Add attendance PDFs','upload',['trigger-upload'=>'pdf-upload-input']).$classSearch.($list?box('paper-list',$list):'').$searchEmpty.$meta);
+    $review = renderFileReview($editablePapers,$coverage,$failedUploads ?? []);
+    $first = section('Classes',($n || $listed || $review)?'<button type="button" class="link-muted" data-action="clear_all">Clear all</button>':'',
+        $progress.actionButton('upload','btn-surface btn-block','Add attendance PDFs','upload',['trigger-upload'=>'pdf-upload-input']).$review.$meta.$classSearch.($list?box('paper-list',$list):'').$searchEmpty);
     $auto = actionButton('upload','btn-surface btn-block mb-2','Upload Excel plan','upload',['trigger-upload'=>'plan-upload-input']);
     if ($listed !== null) {
         $options = '';
@@ -210,7 +212,7 @@ function renderRailHtml($state,$ctx) {
         if (!isset($planSheets[$planSheet][0]['className'])) {
             $auto .= box('plan-warning','Replace this older plan with the same workbook to read its class names.');
         } elseif ($coverage['issues']) {
-            foreach (array_unique($coverage['issues']) as $message) $auto .= box('plan-warning',h($message),' role="alert"');
+            $auto .= box('plan-warning',h($coverage['issues'][0]),' role="alert"');
         } elseif ($coverage['changes']) {
             $changed = array_sum($coverage['changes']);
             $auto .= actionButton('apply_plan','btn-primary btn-block mb-3',"Apply plan to $changed students",'shuffle');

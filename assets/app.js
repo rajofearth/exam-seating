@@ -16,6 +16,9 @@ async function send(payload, focus = false, skipped = [], quietToast = false) {
     const data = await response.json();
     if (data.deferred) return data;
     const active = document.activeElement;
+    const review = byId('file-review');
+    const reopen = review?.open;
+    const reviewTop = review?.querySelector('.review-list').scrollTop;
     const details = byId('report-details')?.open;
     const dialog = byId('hall-modal');
     const search = byId('hall-search')?.value, wing = byId('hall-wing')?.value;
@@ -30,6 +33,10 @@ async function send(payload, focus = false, skipped = [], quietToast = false) {
     const scroll = (['select_paper','set_mode','jump_to_class','set_hall_filter','focus_assignment'].includes(payload.action) ? [] : ['rail-slot','viewport-scroll','hall-scroll']).map(id => [id, byId(id)?.scrollTop]);
     for (const slot of ['header','rail','viewport','modal'])
       if (typeof data[slot] === 'string') byId(slot+'-slot').innerHTML = data[slot];
+    if (reopen && byId('file-review')) {
+      byId('file-review').showModal();
+      byId('file-review').querySelector('.review-list').scrollTop = reviewTop;
+    }
     if (['set_mode','jump_to_class','clear_all'].includes(payload.action)) switchPane(false);
     if (details && byId('report-details')) byId('report-details').open = true;
     setupRailSearch('class-search', '.paper-list .paper-item[data-search], .paper-list .missing-course[data-search]', 'class-search-empty', classQuery);
@@ -66,6 +73,7 @@ async function upload(files, action = 'upload_pdfs') {
   } finally {
     importing = false;
     shell.inert = false;
+    if (byId('file-review') && !byId('file-review').open) byId('file-review').showModal();
   }
 }
 async function importBatches(files, action) {
@@ -87,7 +95,7 @@ async function importBatches(files, action) {
     batches.at(-1).push(file);
     bytes += file.size;
   }
-  const totals = {added:0, students:0, duplicates:0, repaired:0};
+  const totals = {added:0, students:0, duplicates:0, repaired:0, failed:0};
   let done = 0;
   for (const batch of batches) {
     const form = new FormData(); form.set('action', action);
@@ -112,6 +120,7 @@ async function importBatches(files, action) {
   if (added) summary.push('Loaded '+added+(action === 'upload_pdfs' ? ' PDFs' : ' files')+' ('+students+' students).');
   if (repaired) summary.push('Updated headers in '+repaired+' PDFs.');
   if (duplicates) summary.push('Skipped '+duplicates+(duplicates === 1 ? ' duplicate.' : ' duplicates.'));
+  if (totals.failed) summary.push('Could not import '+totals.failed+' files.');
   if (skipped.length) summary.push('Skipped (>5 MB): '+skipped.join(', ')+'.');
   toast(summary.join(' '), skipped.length > 0);
 }
@@ -205,6 +214,8 @@ document.onclick = ({target}) => {
   const {triggerUpload, action} = el.dataset;
   if (el.matches('.is-active, [aria-pressed="true"], .paper-item-all.is-selected')) return;
   if (action === 'apply_plan') el.disabled = true;
+  if (action === 'review_files') return byId('file-review').showModal();
+  if (action === 'close_review') return byId('file-review').close();
   if (action === 'halls_remove' && !confirm(el.getAttribute('aria-label')+' from Halls?')) return;
   if (action === 'halls_reset' && !confirm('Restore the 39 default halls? This replaces custom halls and bench counts.')) return;
   if (action === 'clear_all' && !confirm('Clear all uploaded files and seat assignments? Your hall directory will stay.')) return;
@@ -215,6 +226,14 @@ document.onclick = ({target}) => {
   send({...el.dataset}).finally(() => { if (action === 'apply_plan' && el.isConnected) el.disabled = false; });
 };
 document.onchange = ({target: el}) => {
+  if (el.matches('.review-choice')) {
+    const {class:cls,code,name} = el.selectedOptions[0].dataset;
+    if (!code) return el.form.reset();
+    if (cls) el.form.elements.className.value = cls;
+    el.form.elements.courseCode.value = code;
+    el.form.elements.courseName.value = name;
+    return;
+  }
   const {action,paperMeta,jumboMeta,id} = el.dataset;
   const value = el.type === 'checkbox' ? el.checked : el.value;
   if (action === 'halls_update' && !el.reportValidity()) return;
@@ -224,7 +243,22 @@ document.onchange = ({target: el}) => {
   } else if (paperMeta || jumboMeta) send({action:paperMeta?'update_paper_meta':'update_jumbo_meta',field:paperMeta||jumboMeta,id,value},true);
   else if (action) send({...el.dataset, [el.name]:value}, el.type === 'number');
 };
+document.addEventListener('input', ({target}) => {
+  if (target.id !== 'review-search') return;
+  const query = target.value.trim().toLowerCase();
+  let shown = 0;
+  for (const row of byId('file-review').querySelectorAll('.review-item')) {
+    const text = [row.querySelector('strong').textContent,...Array.from(row.querySelectorAll('input'),el=>el.value)].join(' ');
+    row.hidden = !text.toLowerCase().includes(query);
+    if (!row.hidden) shown++;
+  }
+  byId('review-empty').hidden = shown > 0;
+});
 document.onsubmit = e => {
+  if (e.target.matches('.review-item')) {
+    e.preventDefault();
+    return send({action:'correct_header',id:e.target.dataset.paper,...Object.fromEntries(new FormData(e.target))});
+  }
   if (e.target.id !== 'hall-add-form') return;
   e.preventDefault();
   const fields = Object.fromEntries(new FormData(e.target));

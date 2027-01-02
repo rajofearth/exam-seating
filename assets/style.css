@@ -297,3 +297,20 @@ html, body, .print-root, .print-body, .print-main, .print-scroll, .stack-sheets 
 .rail-search input { width:100%; height:32px; border:0; border-radius:6px; background:var(--surface-alt); padding:0 10px; font-size:12px; color:var(--ink); box-shadow:var(--ring-strong); }
 .rail-search input:focus { background:var(--surface); outline:2px solid var(--accent); outline-offset:-1px; }
 .search-empty { margin-top:10px; text-align:center; }
+
+.review-open { margin-top:8px; color:var(--warn); background:var(--warn-bg); }
+#file-review { width:min(680px,94vw); max-height:90dvh; padding:0; border:0; border-radius:12px; color:var(--ink); background:var(--surface); }
+#file-review[open] { display:flex; flex-direction:column; }
+#file-review::backdrop { background:rgb(0 0 0 / 35%); }
+.review-list { overflow:auto; overscroll-behavior:contain; }
+.review-item { padding:16px 20px; border-top:1px solid var(--stroke); font-size:13px; overflow-wrap:anywhere; }
+.review-item .paper-sub { margin-left:8px; }
+.review-item p { margin:5px 0 12px; color:var(--warn); }
+.review-item label { display:grid; gap:5px; min-width:0; font-size:12px; color:var(--ink-secondary); }
+.review-item :is(select,input),#review-search { width:100%; min-width:0; height:34px; padding:0 8px; color:var(--ink); border:1px solid var(--stroke-strong); border-radius:6px; font:inherit; background:var(--surface); }
+#review-search { width:auto; margin:12px 20px; flex-shrink:0; font-size:13px; }
+#review-empty { margin:0 20px 18px; }
+.review-fields { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:12px 0; }
+.review-fields label:last-child { grid-column:1/-1; }
+@media (max-width:520px) { .review-fields { grid-template-columns:1fr; } }
+@media print { #file-review[open] { display:none; } }

@@ -45,6 +45,9 @@ function planClassKey(string $name): string {
         default => $key,
     };
 }
+function planSubjectKey(string $name): string {
+    return preg_replace('/[^A-Z0-9]/','',strtoupper($name));
+}
 
 function planDesks($assignments): Generator {
     foreach ($assignments as $a)
@@ -99,6 +102,8 @@ function planCoverage(array $papers, array $rows, array $halls): array {
         if ($used[$key][$side] > $capacity) $courses[$id]['error'] = "$raw exceeds its $capacity benches.";
         $courses[$id]['assignments'][] = compact('hallName','side','capacity','count','deskOffset');
     }
+    $subjects = [];
+    foreach ($courses as $c) $subjects[planSubjectKey($c['name'])][$c['code']] = true;
     foreach ($courses as $id=>&$course) {
         if (!$course['uploads']) {
             $missing += $course['count'];
@@ -108,7 +113,11 @@ function planCoverage(array $papers, array $rows, array $halls): array {
         $size = count($paper['students']);
         $matched += $size;
         $label = trim($course['className'].' '.$course['code']);
+        $subject = planSubjectKey($paper['courseName']);
         if (count($course['uploads']) > 1) $course['error'] = "Different rosters use $label. Check the files and keep the correct one.";
+        elseif (!$subject) $course['error'] = "Missing course name for $label.";
+        elseif (isset($subjects[$subject]) && !isset($subjects[$subject][$course['code']]))
+            $course['error'] = "The course name in {$paper['fileName']} belongs to another code on this sheet.";
         elseif ($size !== $course['count']) $course['error'] = "$label has $size students but {$course['count']} planned seats. Check the PDF or sheet.";
         elseif (isset($course['strength']) && $course['strength'] !== $size)
             $course['error'] = "$label has $size students but the sheet lists a strength of {$course['strength']}.";
