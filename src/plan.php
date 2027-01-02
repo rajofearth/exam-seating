@@ -10,6 +10,20 @@ function planCourseCode(string $course): string {
     return preg_split('/\s+/u', strtoupper(trim($course)))[0];
 }
 
+function planClassKey(string $name): string {
+    $key = preg_replace('/[^A-Z0-9]/', '', strtoupper($name));
+    return match ($key) {
+        'BSCBIOINFORMATICS' => 'BSCBIOINF',
+        'BSCBIOTECHNOLOGY' => 'BSCBIOTECH',
+        'BSCCOMPUTERSCI', 'BSCCOMPUTERSCIENCE', 'BCS' => 'BSCCS',
+        'BSCDATASCIENCE' => 'BSCDATASCI',
+        'BSCFORENSICSCIENCE' => 'BSCFORENSICSCI',
+        'BSCINFORMATIONTECH', 'BSCINFORMATIONTECHNOLOGY' => 'BSCIT',
+        'BVOCMULTIMEDIAANIMATION' => 'BVOCMA',
+        default => $key,
+    };
+}
+
 function planDesks($assignments): Generator {
     foreach ($assignments as $a)
         for ($i=0;$i<$a['count'];$i++) yield [$a['hallName'],$a['side'],($a['deskOffset'] ?? 0)+$i];
@@ -18,18 +32,32 @@ function planDesks($assignments): Generator {
 // Build desk ranges in sheet order, including courses whose PDF has not arrived.
 function planCoverage(array $papers, array $rows, array $halls): array {
     $directory = $used = $courses = $uploads = $issues = [];
-    $changes = [];
+    $changes = $classes = $paperKeys = [];
     $total = $filled = $missing = $matched = 0;
     foreach ($halls as $hall) $directory[planHallKey($hall['name'])] = $hall;
+    foreach ($rows as $row)
+        $classes[planCourseCode($row['course'])][planClassKey($row['className'] ?? '')] = true;
+    // A code alone identifies a paper only if it occurs in one class.
+    // Never resolve a shared code by upload order or by roster size.
+    $paperKey = static fn($code,$class) => count($classes[$code] ?? []) > 1
+        ? $code.'|'.planClassKey($class) : $code;
     foreach ($papers as $i=>$paper) {
-        if (!empty($paper['students'])) $uploads[strtoupper(trim($paper['courseCode']))][] = $i;
+        if (empty($paper['students'])) continue;
+        $code = strtoupper(trim($paper['courseCode']));
+        $id = $paperKey($code,$paper['className']);
+        $paperKeys[$paper['id']] = $id;
+        $uploads[$id][] = $i;
     }
     foreach ($rows as $row) {
         $code = planCourseCode($row['course']);
+        $className = $row['className'] ?? '';
+        $id = $paperKey($code,$className);
         $name = trim(substr(trim($row['course']),strlen($code))) ?: $code;
-        $courses[$code] ??= ['name'=>$name,'count'=>0,'assignments'=>[],'uploads'=>$uploads[$code] ?? [],'filled'=>0];
+        $courses[$id] ??= compact('name','code','className') +
+            ['count'=>0,'assignments'=>[],'uploads'=>$uploads[$id] ?? [],'filled'=>0];
+        if (isset($row['strength'])) $courses[$id]['strength'] = ($courses[$id]['strength'] ?? 0) + $row['strength'];
         $count = $row['count'];
-        $courses[$code]['count'] += $count;
+        $courses[$id]['count'] += $count;
         $total += $count;
         $raw = trim($row['hall']);
         $side = 'A';
@@ -40,16 +68,16 @@ function planCoverage(array $papers, array $rows, array $halls): array {
             $key = planHallKey($parts[1]);
         }
         if (!isset($directory[$key]) || $count < 1) {
-            $courses[$code]['error'] = "Check the hall and seat count for $code ($raw).";
+            $courses[$id]['error'] = "Check the hall and seat count for $className $code ($raw).";
             continue;
         }
         ['name'=>$hallName,'capacity'=>$capacity] = $directory[$key];
         $deskOffset = $used[$key][$side] ?? 0;
         $used[$key][$side] = $deskOffset + $count;
-        if ($used[$key][$side] > $capacity) $courses[$code]['error'] = "$raw exceeds its $capacity benches.";
-        $courses[$code]['assignments'][] = compact('hallName','side','capacity','count','deskOffset');
+        if ($used[$key][$side] > $capacity) $courses[$id]['error'] = "$raw exceeds its $capacity benches.";
+        $courses[$id]['assignments'][] = compact('hallName','side','capacity','count','deskOffset');
     }
-    foreach ($courses as $code=>&$course) {
+    foreach ($courses as $id=>&$course) {
         if (!$course['uploads']) {
             $missing += $course['count'];
             continue;
@@ -57,8 +85,11 @@ function planCoverage(array $papers, array $rows, array $halls): array {
         $paper = $papers[$course['uploads'][0]];
         $size = count($paper['students']);
         $matched += $size;
-        if (count($course['uploads']) > 1) $course['error'] = "Different rosters use $code. Check the files and keep the correct one.";
-        elseif ($size !== $course['count']) $course['error'] = "$code has $size students but {$course['count']} planned seats. Check the PDF or sheet.";
+        $label = trim($course['className'].' '.$course['code']);
+        if (count($course['uploads']) > 1) $course['error'] = "Different rosters use $label. Check the files and keep the correct one.";
+        elseif ($size !== $course['count']) $course['error'] = "$label has $size students but {$course['count']} planned seats. Check the PDF or sheet.";
+        elseif (isset($course['strength']) && $course['strength'] !== $size)
+            $course['error'] = "$label has $size students but the sheet lists a strength of {$course['strength']}.";
         if (isset($course['error'])) {
             $issues[] = $course['error'];
             continue;
@@ -70,26 +101,30 @@ function planCoverage(array $papers, array $rows, array $halls): array {
             $actual->next();
         }
         $filled += $course['filled'];
-        if ($course['filled'] !== $size || seatedCount($paper) !== $size) $changes[$code] = $size;
+        if ($course['filled'] !== $size || seatedCount($paper) !== $size) $changes[$id] = $size;
     }
     unset($course);
-    foreach ($uploads as $code=>$indices) {
-        if (isset($courses[$code])) continue;
+    foreach ($uploads as $id=>$indices) {
+        if (isset($courses[$id])) continue;
+        $code = strtoupper(trim($papers[$indices[0]]['courseCode']));
+        if (isset($classes[$code])) {
+            $issues[] = "Check the class in {$papers[$indices[0]]['fileName']}. Several classes use $code. Edit the sheet header to match the plan.";
+        }
         foreach ($indices as $i) foreach ($papers[$i]['assignments'] as $a) {
             $reserved = $used[planHallKey($a['hallName'])][$a['side']] ?? 0;
             if ($a['count'] && $reserved > ($a['deskOffset'] ?? 0))
                 $issues[] = "Hall {$a['hallName']}-{$a['side']} already has seats assigned to $code. Review those seats first.";
         }
     }
-    return compact('changes','courses','total','filled','missing','matched','issues');
+    return compact('changes','courses','paperKeys','total','filled','missing','matched','issues');
 }
 
 function assignFromPlan(array $papers, array $rows, array $halls, &$coverage = null): array {
     $coverage = planCoverage($papers,$rows,$halls);
     if (!$coverage['matched']) throw new RuntimeException('No uploaded course matches this sheet. Assignments unchanged.');
     if ($coverage['issues']) throw new RuntimeException($coverage['issues'][0]);
-    foreach ($coverage['changes'] as $code=>$size) {
-        $course = $coverage['courses'][$code];
+    foreach ($coverage['changes'] as $id=>$size) {
+        $course = $coverage['courses'][$id];
         $i = $course['uploads'][0];
         $papers[$i]['assignments'] = [];
         foreach ($course['assignments'] as $a)

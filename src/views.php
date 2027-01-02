@@ -121,9 +121,10 @@ function renderRailHtml($state,$ctx) {
     $missingRows = [];
     $progress = '';
     if ($coverage) {
-        foreach ($listed as $code=>$course) {
+        foreach ($listed as $course) {
             if ($course['uploads']) continue;
-            $missingRows[] = box('missing-course',span('paper-name',$course['name']).span('paper-sub',$code.' / '.$course['count'].' seats'));
+            $title = implode(' · ',array_filter([$course['className'],$course['name']]));
+            $missingRows[] = box('missing-course',span('paper-name',$title).span('paper-sub',$course['code'].' / '.$course['count'].' seats'));
         }
         $progress = box('coverage',span('coverage-count',"{$coverage['filled']} of {$coverage['total']} planned seats filled")
             .'<progress value="'.$coverage['filled'].'" max="'.max(1,$coverage['total']).'"></progress>',' role="status"');
@@ -159,7 +160,8 @@ function renderRailHtml($state,$ctx) {
     if ($n>1) $list = '<button type="button" class="paper-item paper-item-all'.($isAllSelected?$selected:'').'" data-action="select_paper" data-id="all">'
         .span('paper-all-title',"All classes ($n)").span('paper-sub tabular',"$totalStudentsAll students").'</button>';
     foreach ($editablePapers as $p) {
-        $outside = $listed !== null && !isset($listed[strtoupper(trim($p['courseCode']))]);
+        $key = $coverage['paperKeys'][$p['id']] ?? null;
+        $outside = $listed !== null && !isset($listed[$key]);
         $group = (int)$outside;
         $size = count($p['students']);
         $totals[$group] += $size;
@@ -167,8 +169,8 @@ function renderRailHtml($state,$ctx) {
 
         $sub = $seated ? "$seated of $size seated" : "$size students";
         if ($outside) $sub .= ' · '.$p['courseCode'];
-        elseif ($listed !== null && isset($listed[strtoupper(trim($p['courseCode']))]['error'])) $sub .= ' / Check plan';
-        elseif ($listed !== null && $seated && isset($coverage['changes'][strtoupper(trim($p['courseCode']))])) $sub .= ' / Differs from plan';
+        elseif (isset($listed[$key]['error'])) $sub .= ' / Check plan';
+        elseif ($seated && isset($coverage['changes'][$key])) $sub .= ' / Differs from plan';
         elseif (!$seated && $listed !== null) $sub .= ' · Ready to assign';
         $on = !$isAllSelected && ($activePaper['id']??null)===$p['id'];
         $text = '<button type="button" class="class-choice" data-action="select_paper" data-id="'.h($p['id']).'" aria-pressed="'.($on?'true':'false').'">'
@@ -188,7 +190,9 @@ function renderRailHtml($state,$ctx) {
         foreach (array_keys($planSheets) as $title) $options .= option((string)$title,$planSheet,(string)$title);
         $auto = box('plan-file',span('paper-name',$planName).'<button type="button" class="link-accent" data-trigger-upload="plan-upload-input">Replace plan</button>')
             .'<label class="sheet-choice">Sheet<select class="select-hall" name="sheet" data-action="select_plan_sheet">'.$options.'</select></label>';
-        if ($coverage['issues']) {
+        if (!isset($planSheets[$planSheet][0]['className'])) {
+            $auto .= box('plan-warning','Replace this older plan with the same workbook to read its class names.');
+        } elseif ($coverage['issues']) {
             foreach (array_unique($coverage['issues']) as $message) $auto .= box('plan-warning',h($message),' role="alert"');
         } elseif ($coverage['changes']) {
             $changed = array_sum($coverage['changes']);

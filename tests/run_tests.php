@@ -255,6 +255,18 @@ $sharedRows = readPlanSheets(xlsxBuildWorkbook([$sharedSheet]),$headings)['Sessi
 assertEq($headings['Session'],['semesterLine'=>'First Year Semester I (Repeater)','facultyLines'=>['Under Graduate']],
     'Read the semester and faculty from the selected sheet');
 assertEq($sharedRows[1]['className'],'B.Sc. Bioinformatics','Merged class continues across different course codes');
+$csOnly = assignFromPlan([$cs],$sharedRows,$halls);
+assertEq($csOnly[0]['assignments'][0]['deskOffset'],3,'Missing same-code roster reserves its own desk');
+$both = assignFromPlan([...$csOnly,$bio],$sharedRows,$halls);
+assertEq([$both[0] === $csOnly[0], $both[1]['assignments'][0]['deskOffset']],[true,2],
+    'Late equal-size PDF keeps existing desks in reversed upload order');
+$sharedCoverage = planCoverage($both,$sharedRows,$halls);
+assertEq([$sharedCoverage['filled'],$sharedCoverage['missing'],count($sharedCoverage['courses'])],[2,2,3],
+    'Shared-code coverage is per class and course');
+assertTrue(!empty(planCoverage([$cs,['className'=>'Unknown']+$bio],$sharedRows,$halls)['issues']),
+    'Ambiguous shared code requires a class correction');
+$sharedRows[2]['strength'] = 2;
+assertTrue(!empty(planCoverage([$cs],$sharedRows,$halls)['issues']),'Check plan strength even when capacity matches');
 
 // 7. XLSX export round-trip & formula check
 $classXlsx = xlsxExportClassSheet($assigned[0]);
