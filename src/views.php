@@ -194,6 +194,9 @@ function renderRailHtml($state,$ctx) {
         foreach (array_keys($planSheets) as $title) $options .= option((string)$title,$planSheet,(string)$title);
         $auto = box('plan-file',span('paper-name',$planName).'<button type="button" class="link-accent" data-trigger-upload="plan-upload-input">Replace plan</button>')
             .'<label class="sheet-choice">Sheet<select class="select-hall" name="sheet" data-action="select_plan_sheet">'.$options.'</select></label>';
+        if (in_array('DSC-1/COURSE/101',array_column($editablePapers,'courseCode'),true)) {
+            $auto .= box('plan-warning','Add the same PDFs again to read the course codes missing from the old import.');
+        }
         if (!isset($planSheets[$planSheet][0]['className'])) {
             $auto .= box('plan-warning','Replace this older plan with the same workbook to read its class names.');
         } elseif ($coverage['issues']) {

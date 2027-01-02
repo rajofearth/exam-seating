@@ -45,9 +45,12 @@ function importPapers(&$state, $action) {
     $jumbo = $action === 'upload_jumbo';
     $files = $samples ? getSamplePdfFiles() : uploads($_FILES['files'] ?? []);
     if (!$files) throw new RuntimeException('Sample PDFs were not found in public/sample/test-pdfs or sample-data/test-pdfs.');
-    $added = [];
+    $added = $repaired = [];
     $duplicates = 0;
-    $seen = array_fill_keys(array_column($state['papers'],'_source'),true);
+    $seen = [];
+    foreach ($state['papers'] as $i=>$existing) {
+        if (isset($existing['_source'])) $seen[$existing['_source']] = $i;
+    }
     $rosters = array_fill_keys(array_map('rosterKey',editablePapers($state['papers'])),true);
     foreach ($files as ['fileName'=>$name, 'path'=>$path]) {
         $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
@@ -55,8 +58,12 @@ function importPapers(&$state, $action) {
         $bytes = @file_get_contents($path);
         if ($bytes === false || $bytes === '') continue;
         $key = hash('sha512',$bytes);
-        if (isset($seen[$key])) { $duplicates++; continue; }
-        $seen[$key] = true;
+        $index = $seen[$key] ?? -1;
+        $old = $state['papers'][$index] ?? null;
+        // Re-read the same file when an older import saved placeholder headers.
+        $repair = $old && $ext === 'pdf' && ($old['_original']['courseCode'] ?? '') === 'DSC-1/COURSE/101';
+        if (isset($seen[$key]) && !$repair) { $duplicates++; continue; }
+        $seen[$key] = -1;
         $paper = match ($ext) {
             'pdf' => parseAttendancePdf($bytes, $name),
             'xls','xlsx' => xlsxParseClassFile($bytes, $name),
@@ -67,12 +74,23 @@ function importPapers(&$state, $action) {
             $roster = rosterKey($paper);
             if (isset($rosters[$roster])) { $duplicates++; continue; }
             $rosters[$roster] = true;
+            if ($repair && $paper['students'] === $old['students']) {
+                foreach (PAPER_FIELDS as $field) {
+                    if ($old[$field] === $old['_original'][$field]) $old[$field] = $paper[$field];
+                }
+                $old['_original'] = $paper['_original'];
+                $repaired[$index] = $old;
+                continue;
+            }
         }
         $paper['_source'] = $key;
         $added[] = $paper;
     }
     $n = count($added);
+    foreach ($repaired as $i=>$paper) $state['papers'][$i] = $paper;
     $notice = $duplicates ? ' Skipped '.$duplicates.($duplicates===1?' duplicate.':' duplicates.') : '';
+    if ($repaired) $notice .= ' Updated headers in '.count($repaired).' PDFs.';
+    if (!$n && $repaired) return trim($notice);
     if (!$n && $duplicates) return 'Already uploaded.'. $notice;
     if (!$n) throw new RuntimeException($samples ? 'Could not read sample PDF files.' : ($jumbo ? 'No valid PDF or Excel files uploaded.' : 'No valid PDF files uploaded.'));
     $first = $added[0];
