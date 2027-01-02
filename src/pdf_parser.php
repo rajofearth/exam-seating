@@ -2,6 +2,30 @@
 declare(strict_types=1);
 require_once __DIR__ . '/data.php';
 const PAPER_FIELDS = ['className', 'courseCode', 'courseName', 'semesterLine', 'date', 'time'];
+
+function pdfCourseFields(string $header): array {
+    // Restrict inference to the heading. A PRN or a date is never a course code.
+    $header = preg_split('/^\h*(?:SR\b|PRN\b|\d+\h+\d{7,14}\b)/im',$header,2)[0];
+    $separator = '(?:\h*[:=\x{FF1A}–-]\h*|\h+)';
+    $codeLabel = '\b(?:(?:Course|Subject|Paper)\h*)?Code\b';
+    $subjectLabel = '\b(?:Course\h*Name|Subject(?!\h+Code\b)(?:\h+Name)?|Paper\h+Name)\b';
+    $token = '[A-Z0-9]+(?:\h*[-.\/_]\h*[A-Z0-9]+)*';
+    preg_match_all("~$codeLabel$separator($token)~iu",$header,$fields);
+    $codes = [];
+    foreach ($fields[1] as $value) {
+        $value = strtoupper(preg_replace('/\h+/u','',$value));
+        if (preg_match('/[A-Z]/',$value) && preg_match('/\d/',$value)) $codes[$value] = true;
+    }
+    // A college code without a label still has a distinctive slash-separated form.
+    if (!$fields[1]) {
+        preg_match_all('~(?<!\S)([A-Z][A-Z0-9-]*(?:/[A-Z0-9-]+)+/\d{3,4})(?=\s|$)~i',$header,$bare);
+        foreach ($bare[1] as $value) $codes[strtoupper($value)] = true;
+    }
+    preg_match_all("~$subjectLabel$separator(.+?)(?=\h+(?:$codeLabel|Date|Time)$separator|$)~imu",$header,$fields);
+    $names = array_unique(array_map('trim',$fields[1]));
+    return [count($codes)===1 ? (string)array_key_first($codes) : '', count($names)===1 ? $names[0] : ''];
+}
+
 function parseAttendancePdf(string $binary, string $fileName): array {
     $id = 'pdf-' . bin2hex(random_bytes(12));
     $objects = pdfExtractObjects($binary);
@@ -21,10 +45,9 @@ function parseAttendancePdf(string $binary, string $fileName): array {
     $rawDate = $field('~Date:\s*([0-9A-Za-z/ .-]+?)(?=\s+Time:|\n|$)~i', '30-10-2026');
     $time = $field('/Time:\s*([0-9.: ]+(?:AM|PM)\s+To\s+[0-9.: ]+(?:AM|PM))/i', '10:00 AM to 11.00 AM');
     $time = preg_replace('/\bTo\b/i', 'to', $time);
-    $courseCode = $field('/\b(?:Course\h+)?Code\h*:\h*([^\n]+?)(?=\h+(?:Course Name|Subject)\h*:|\n|$)/i', '');
-    $courseName = $field('/\b(?:Course Name|Subject)\h*:\h*([^\n]+)/i', '');
+    [$courseCode,$courseName] = pdfCourseFields($headerBlob);
     $semesterLine = pdfInferSemesterLine($headerBlob);
-    $isAfternoon = preg_match('/(?:12|[1-5])[.:]\d+\s*PM/i', $time);
+    $isAfternoon = preg_match('/^[\d.:]+\s*PM/i', $time);
     $students = [];
     foreach ($allLines as $line) {
         if (!preg_match('/^(\d{1,4})\s+(\d{7,14})\s+(.+?)\s+([A-Z]{2,}[A-Z0-9]{4,})$/', $line, $m)) continue;

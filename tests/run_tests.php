@@ -225,6 +225,12 @@ assertEq(attendanceRows($ds['students'],$ds['deskPrefix'],$ds['assignment']['des
 
 // Shared exam papers have generic headers. Use invented rosters, with equal
 // counts and unrelated file names, so neither size nor file order can identify them.
+foreach (['cOdE:', 'CoDe', 'COURSE  CODE :', 'Subject Code -', 'Paper Code=', 'code：'] as $label)
+    assertEq(pdfCourseFields("$label ge / oe - 1 / psy / 103 SuBjEcT Psychology of Addictions"),
+        ['GE/OE-1/PSY/103','Psychology of Addictions'],"Handle $label with mixed case, spacing and punctuation");
+assertEq(pdfCourseFields("GE/OE-1/PSY/103\nCourse Name: Psychology"),['GE/OE-1/PSY/103','Psychology'],'Recognize a single unlabelled college code');
+assertEq(pdfCourseFields("Code: ABC/101\nCode: ABC/102\nSubject: Writing"),['','Writing'],'Conflicting codes require review');
+assertEq(pdfCourseFields("Date: 17/12/2026\nSR PRN STUDENT NAME\n1 1234567890 CODE ABC/101"),['',''],'Ignore dates and student rows');
 $sharedPdf = static function (string $programme, string $name): array {
     $lines = [
         'Paper Wise Attendance Sheet B.Com./BCA / BBA Sem I Oct/Nov 2026',
