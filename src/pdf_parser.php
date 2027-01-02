@@ -21,9 +21,8 @@ function parseAttendancePdf(string $binary, string $fileName): array {
     $rawDate = $field('~Date:\s*([0-9A-Za-z/ .-]+?)(?=\s+Time:|\n|$)~i', '30-10-2026');
     $time = $field('/Time:\s*([0-9.: ]+(?:AM|PM)\s+To\s+[0-9.: ]+(?:AM|PM))/i', '10:00 AM to 11.00 AM');
     $time = preg_replace('/\bTo\b/i', 'to', $time);
-    $courseCode = $field('/Course Code:\s*([^\n]+?)(?=\s+Course Name:|\n|$)/i', 'DSC-1/COURSE/101');
-    $courseName = $field('/Course Name:\s*([^\n]+)/i', 'Subject Paper');
-    $className = pdfInferClassName($headerBlob, $fileName);
+    $courseCode = $field('/\b(?:Course\h+)?Code\h*:\h*([^\n]+?)(?=\h+(?:Course Name|Subject)\h*:|\n|$)/i', '');
+    $courseName = $field('/\b(?:Course Name|Subject)\h*:\h*([^\n]+)/i', '');
     $semesterLine = pdfInferSemesterLine($headerBlob);
     $isAfternoon = preg_match('/(?:12|[1-5])[.:]\d+\s*PM/i', $time);
     $students = [];
@@ -32,7 +31,8 @@ function parseAttendancePdf(string $binary, string $fileName): array {
         $students[$m[4]] ??= ['sr' => (int)$m[1], 'prn' => $m[2], 'name' => trim($m[3]), 'seatNo' => $m[4]];
     }
     $students = array_values($students);
-    $isArtsOrComm = (bool) preg_match('/\b(B\.A\.|B\.Com|BBA|BCA\s*M|BFSI|Music|Theatre)\b/i', $className);
+    $className = pdfInferClassName($headerBlob, $fileName, $students);
+    $isArtsOrComm = (bool) preg_match('/\b(B\. ?A|B\.Com|BBA|BCA\s*M|BFSI|Music|Theatre)\b/i', $className);
     $date = pdfNormalizeDate($rawDate);
     $original = compact('className','courseCode','courseName','semesterLine','date','time');
     return compact('id','fileName','students') + $original + ['_original'=>$original,
@@ -262,9 +262,22 @@ function pdfInferSemesterLine(string $headerText): string {
     $year = ['First','Second','Third'][intdiv($sem-1, 2)];
     return "$year Year Semester {$roman[$sem]} (Regular)";
 }
-function pdfInferClassName(string $headerText, string $fileName): string {
-    if (preg_match('/Attendance Sheet\s+(.+?)\s+Sem\./i',$headerText,$m))
-        return trim(preg_replace(['/B\.Sc\.Computer Science/i','/\s+/'],['B.Sc. Computer Sci.',' '],$m[1]));
+function pdfInferClassName(string $headerText, string $fileName, array $students = []): string {
+    // Shared papers can have a generic heading for several programmes. Only
+    // use the programme in the seat numbers when the whole roster agrees.
+    if (preg_match('/Attendance Sheet\h+(.+?)\h+Sem\b(.*)/i',$headerText,$m)) {
+        if (!preg_match('~/\h*B~i',$m[0])) {
+            return rtrim(preg_replace(['/B\.Sc\.Computer Science/i','/\s+/'],['B.Sc. Computer Sci.',' '],$m[1])," :");
+        }
+        $programmes = [
+            'ART'=>'B.A.', 'BCA'=>'BCA Science', 'SCI'=>'B.Sc.', 'BBI'=>'B.Sc. Bioinf.',
+            'BBT'=>'B.Sc. Biotech', 'BCS'=>'B.Sc. CS', 'BDS'=>'B.Sc. Data Sci.',
+            'BFS'=>'B.Sc. Forensic Sci.', 'BIT'=>'B.Sc. IT',
+        ];
+        $prefixes = array_unique(array_map(static fn($s) =>
+            preg_match('/^U[BR]W([A-Z]+)\d+$/',$s['seatNo'],$match) ? $match[1] : '', $students));
+        if (count($prefixes) === 1 && isset($programmes[$prefixes[0]])) return $programmes[$prefixes[0]];
+    }
     $fallback = preg_replace(['/\.pdf$/i','/[_\-]+/'],['',' '],$fileName);
     return trim($fallback);
 }

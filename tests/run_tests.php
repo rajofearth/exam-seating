@@ -223,6 +223,28 @@ assertEq(array_sum(array_map('seatedCount',$assigned)),403,'All 403 students sea
 $ds = computeHallSlices($assigned[2])[0];
 assertEq(attendanceRows($ds['students'],$ds['deskPrefix'],$ds['assignment']['deskOffset'])->current()[4],'A3','Desk numbering continues after IT');
 
+// Shared exam papers have generic headers. Use invented rosters, with equal
+// counts and unrelated file names, so neither size nor file order can identify them.
+$sharedPdf = static function (string $programme, string $name): array {
+    $lines = [
+        'Paper Wise Attendance Sheet B.Com./BCA / BBA Sem I Oct/Nov 2026',
+        'Date: Thursday 17/12/2026 DAY-02 Time: 10.00 AM To 11.00 AM Code: GE/OE-1/PSY/103',
+        'Subject: Psychology of Addictions',
+        "1 0000000001 TEST STUDENT UBW{$programme}260001",
+    ];
+    $stream = '';
+    foreach ($lines as $i=>$text) $stream .= 'BT 1 0 0 1 20 '.(800-20*$i)." Tm ($text) Tj ET\n";
+    return parseAttendancePdf("1 0 obj << >> stream\n".$stream."endstream\nendobj", $name);
+};
+$cs = $sharedPdf('BCS','one.pdf');
+$bio = $sharedPdf('BBI','two.pdf');
+assertEq([$cs['courseCode'],$cs['courseName'],$cs['date'],$cs['time']],
+    ['GE/OE-1/PSY/103','Psychology of Addictions','17 December 2026','10.00 AM to 11.00 AM'],
+    'Short PDF labels and a weekday date on a shared header line');
+assertEq([$bio['className'],$cs['className']],['B.Sc. Bioinf.','B.Sc. CS'],'Programme comes from the roster on generic PDFs');
+assertEq(pdfInferClassName('Attendance Sheet B.Com./BCA Sem I','mixed.pdf',[...$cs['students'],...$bio['students']]),
+    'mixed','Mixed seat prefixes do not silently select a programme');
+
 // 7. XLSX export round-trip & formula check
 $classXlsx = xlsxExportClassSheet($assigned[0]);
 $roundTripped = xlsxParseClassFile($classXlsx, 'test_bcs.xlsx');
