@@ -6,7 +6,8 @@ require_once __DIR__.'/src/plan_reader.php';
 require_once __DIR__.'/src/pdf_parser.php';
 
 function downloadSheet($kind, $state) {
-    $papers = $state['papers'];
+    [$papers] = splitSittings($state);
+    $state['papers'] = $papers;
     $active = $papers[activeIndex($state)] ?? [];
     $options = reportOptions($state, $kind);
     $class = trim(preg_replace('/[^A-Za-z0-9]+/', '_', $active['className'] ?? ''), '_') ?: 'CLASS';
@@ -108,6 +109,18 @@ function importPapers(&$state, $action, &$stats) {
     $label = $samples ? "$n sample PDFs" : ($n === 1 ? $first['fileName'] : "$n PDFs");
     return "Loaded $label ({$stats['students']} students)".$notice;
 }
+function selectPlanSheet(&$s, string $sheet): void {
+    $s['planSheet'] = $sheet;
+    $s = EMPTY_SELECTION + $s;
+    [$active] = splitSittings($s);
+    $header = $s['planHeadings'][$sheet] ?? [];
+    $first = $active[0] ?? [];
+    foreach (['date','time','sessionName','semesterLine'] as $field)
+        $s['jumbo'.ucfirst($field)] = $header[$field] ?? $first[$field] ?? DEFAULTS['jumbo'.ucfirst($field)];
+    $s['planFacultyLines'] = $header['facultyLines'] ?? [];
+    if ($s['planFacultyLines']) $s['jumboFaculty'] = 'plan';
+    elseif ($s['jumboFaculty'] === 'plan') $s['jumboFaculty'] = 'science';
+}
 function changeState(&$s, &$halls, $action, $input, &$stats = null) {
     $id = (string)($input['id'] ?? '');
     $field = (string)($input['field'] ?? '');
@@ -165,10 +178,10 @@ function changeState(&$s, &$halls, $action, $input, &$stats = null) {
             $s['planSheets'] = $sheets;
             $s['planHeadings'] = $headings;
             $s['planName'] = $file['fileName'];
-            $s['planSheet'] = (string)array_key_first($sheets);
+            selectPlanSheet($s,(string)array_key_first($sheets));
             return 'Plan loaded. Check the selected sheet.';
         case 'select_plan_sheet':
-            if (isset($s['planSheets'][$input['sheet']])) $s['planSheet'] = $input['sheet'];
+            if (isset($s['planSheets'][$input['sheet']])) selectPlanSheet($s,(string)$input['sheet']);
             return;
         case 'apply_plan':
             $plan = $s['planSheets'][$s['planSheet'] ?? ''] ?? [];
@@ -185,9 +198,11 @@ function changeState(&$s, &$halls, $action, $input, &$stats = null) {
                     if ($value !== '' && $p[$key] === ($p['_original'][$key] ?? null)) $p[$key] = $value;
                 }
                 if (!empty($heading['facultyLines'])) $p['facultyLines'] = $heading['facultyLines'];
+                if (isset($heading['examTitle'])) $p['examTitle'] = $heading['examTitle'];
                 $ordered[$i] = $p;
             }
             $papers = array_values($ordered + $papers);
+            foreach (['date','time','sessionName'] as $field) $s['jumbo'.ucfirst($field)] = $papers[0][$field];
             if (!empty($heading['facultyLines'])) {
                 $s['planFacultyLines'] = $heading['facultyLines'];
                 $s['jumboFaculty'] = 'plan';
@@ -279,7 +294,16 @@ try {
         $action = $_GET['action'] ?? $input['action'] ?? '';
         if (isset($_POST['fileCount']) && (int)$_POST['fileCount'] !== count($_FILES['files']['name'] ?? []))
             throw new RuntimeException('The server received an incomplete upload. Check the PHP file limits.');
-        $toast = changeState($state,$hallsMaster,$action,$input,$stats);
+        // Uploads, directory edits and clearing the workspace span the whole workbook.
+        $others = [];
+        if (!str_starts_with($action,'halls_') && !str_starts_with($action,'upload_')
+            && !in_array($action,['clear_all','load_samples','select_plan_sheet'],true))
+            [$state['papers'],$others] = splitSittings($state);
+        try {
+            $toast = changeState($state,$hallsMaster,$action,$input,$stats);
+        } finally {
+            if ($others) array_push($state['papers'],...$others);
+        }
     }
 } catch (Throwable $error) {
     $ok = false;

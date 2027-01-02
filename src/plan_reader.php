@@ -19,7 +19,7 @@ function readPlanSheets(string $bytes, ?array &$headings = null): array {
         $ws = $xml($paths[$id] ?? '');
         if (!$ws) continue;
         $title = (string)$sheet['name'];
-        $rows = $facultyLines = [];
+        $rows = $facultyLines = $header = [];
         $course = $className = '';
         $readingFaculty = false;
         $started = false;
@@ -34,6 +34,7 @@ function readPlanSheets(string $bytes, ?array &$headings = null): array {
             }
             if (!$started) {
                 $line = preg_replace('/\s+/', ' ', $cells['A']);
+                $header[] = $line;
                 if (strcasecmp($line,'SEATING ARRANGEMENT') === 0) $readingFaculty = true;
                 elseif (preg_match('/\bYear Semester\b/i',$line)) {
                     $headings[$title] = ['semesterLine'=>$line,'facultyLines'=>$facultyLines];
@@ -53,7 +54,17 @@ function readPlanSheets(string $bytes, ?array &$headings = null): array {
             $strength = ctype_digit($cells['C']) ? (int)$cells['C'] : null;
             $rows[] = compact('className','course','courseCode','courseName','strength','hall','count');
         }
-        if ($rows) $sheets[$title] = $rows;
+        if (!$rows) continue;
+        $sheets[$title] = $rows;
+        $text = implode("\n",$header);
+        if (preg_match('/^.*\b(?:Exam|Examination)\b.*$/im',$text,$m)) $headings[$title]['examTitle'] = $m[0];
+        if (preg_match('/\bDate\s*:\s*(\d{1,2}[ .\/-](?:[A-Za-z]+|\d{1,2})[ .\/-]\d{4})/i',$text,$m)) {
+            $date = strtotime(str_replace('/','-',$m[1]));
+            if ($date !== false) $headings[$title]['date'] = date('j F Y',$date);
+        }
+        // A sheet with multiple start times must stay together.
+        if (preg_match_all('/\b(\d{1,2}[.:]\d\d\s*[AP]M)\s+to\b/i',$text,$m) === 1)
+            $headings[$title]['start'] = planStartTime($m[1][0]);
     }
     return $sheets;
 }

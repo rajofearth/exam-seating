@@ -267,6 +267,12 @@ assertTrue(!empty(planCoverage([$cs,['className'=>'Unknown']+$bio],$sharedRows,$
     'Ambiguous shared code requires a class correction');
 $sharedRows[2]['strength'] = 2;
 assertTrue(!empty(planCoverage([$cs],$sharedRows,$halls)['issues']),'Check plan strength even when capacity matches');
+$afternoon = ['time'=>'2.00 PM to 3.00 PM'] + $bio;
+$sessionState = ['planSheet'=>'AM','papers'=>[$afternoon,$cs],
+    'planHeadings'=>['AM'=>['date'=>$cs['date'],'start'=>'10:00AM'],'PM'=>['date'=>$cs['date'],'start'=>'2:00PM']]];
+assertEq(splitSittings($sessionState),[[$cs],[$afternoon]],'Keep different exams on the same day separate');
+$sessionState['planSheet'] = 'PM';
+assertEq(splitSittings($sessionState),[[$afternoon],[$cs]],'Changing the sheet brings its roster back');
 
 // 7. XLSX export round-trip & formula check
 $classXlsx = xlsxExportClassSheet($assigned[0]);

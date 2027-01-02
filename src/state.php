@@ -26,7 +26,9 @@ function activeIndex($state) {
     return $index === false ? (array_key_first($editable) ?? -1) : $index;
 }
 function deriveViewContext($state, $hallsMaster) {
-    $papers = $state['papers'];
+    [$papers,$others] = splitSittings($state);
+    $state['papers'] = $papers;
+    $otherCount = count($others);
     $editablePapers = array_values(editablePapers($papers));
     $activePaper = $papers[activeIndex($state)] ?? null;
     $isAllSelected = $state['activePaperId'] === 'all' && count($editablePapers) > 1;
@@ -40,12 +42,13 @@ function deriveViewContext($state, $hallsMaster) {
     }
     $remainingCount = count($activePaper['students'] ?? []) - seatedCount($activePaper ?? []);
     $canExportClass = ($isAllSelected ? $totalSeatedAll > 0 : !empty($activePaper['assignments']));
-    return compact('papers','hallsMaster','editablePapers','activePaper','isAllSelected','occupancyMap',
+    return compact('papers','otherCount','hallsMaster','editablePapers','activePaper','isAllSelected','occupancyMap',
         'totalStudentsAll','totalSeatedAll','jumboSelectedCount','remainingCount','canExportClass');
 }
 function reportOptions($state, $kind) {
     ['jumboSessionName'=>$sessionName, 'jumboDate'=>$date, 'jumboTime'=>$time] = $state;
-    return compact('sessionName','date','time') + ['mode'=>$kind === 'daily' ? 'daily-report' : 'seating-plan',
+    $examTitle = $state['planHeadings'][$state['planSheet'] ?? '']['examTitle'] ?? 'Theory End Semester Examination (UG) OCT. / NOV. 2026';
+    return compact('sessionName','date','time','examTitle') + ['mode'=>$kind === 'daily' ? 'daily-report' : 'seating-plan',
         'sessionLine'=>"$sessionName     Date : $date          Time : $time", 'includeSrNo'=>$state['includeSrNo'],
         'semesterLine'=>$state['jumboSemesterLine'], 'facultyLines'=>match ($state['jumboFaculty']) {
             'plan' => $state['planFacultyLines'],

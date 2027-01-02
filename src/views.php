@@ -203,6 +203,7 @@ function renderRailHtml($state,$ctx) {
         foreach (array_keys($planSheets) as $title) $options .= option((string)$title,$planSheet,(string)$title);
         $auto = box('plan-file',span('paper-name',$planName).'<button type="button" class="link-accent" data-trigger-upload="plan-upload-input">Replace plan</button>')
             .'<label class="sheet-choice">Sheet<select class="select-hall" name="sheet" data-action="select_plan_sheet">'.$options.'</select></label>';
+        if ($otherCount) $auto .= box('paper-sub mb-2',"$otherCount files belong to other sittings. Switch sheets to view them.");
         if (in_array('DSC-1/COURSE/101',array_column($editablePapers,'courseCode'),true)) {
             $auto .= box('plan-warning','Add the same PDFs again to read the course codes missing from the old import.');
         }
@@ -320,7 +321,7 @@ function renderJumboSheetHtml($papers,$opts) {
     if (!$body) $body = '<tr><td colspan="'.count($cols).'" class="t-center t-empty-row">No classes included. Select a class with assigned halls or add a completed Excel file.</td></tr>';
     $total = fn($v)=>'<td class="t-center t-bold t-13 tabular th-pad">'.$v.'</td>';
     $foot = '<tfoot><tr>'.str_repeat('<td></td>',1+$sr).'<td class="t-center t-bold t-13 th-pad">TOTAL</td>'.$total($strength).'<td></td>'.($daily?$total($assigned):'<td></td><td></td>').'</tr></tfoot>';
-    $title = sheetHeader($opts,'Theory End Semester Examination (UG) OCT. / NOV. 2026','',true);
+    $title = sheetHeader($opts,$opts['examTitle'],'',true);
     return box('sheet sheet-calibri print-only-sheet',box('jumbo-box',$title.grid($cols,$head,$body,$foot)));
 }
 function renderViewportHtml($state,$ctx) {

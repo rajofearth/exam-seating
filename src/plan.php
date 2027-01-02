@@ -10,6 +10,28 @@ function planCourseCode(string $course): string {
     return preg_split('/\s+/u', strtoupper(trim($course)))[0];
 }
 
+function planStartTime(string $time): string {
+    return preg_match('/^\s*0?(\d{1,2})[.:](\d\d)\s*([AP]M)/i',$time,$m)
+        ? $m[1].':'.$m[2].strtoupper($m[3]) : '';
+}
+
+// Only separate sittings that the workbook actually identifies. Keep unrelated
+// uploads visible so staff can still inspect them and correct the headers.
+function splitSittings(array $state): array {
+    $headings = $state['planHeadings'] ?? [];
+    $current = $headings[$state['planSheet'] ?? ''] ?? [];
+    if (count($headings)<2 || empty($current['date'])) return [$state['papers'],[]];
+    $active = $others = [];
+    foreach ($state['papers'] as $paper) {
+        $start = planStartTime($paper['time'] ?? '');
+        $matches = static fn($h) => ($h['date'] ?? '') === $paper['date']
+            && (!$start || empty($h['start']) || $h['start'] === $start);
+        if (empty($paper['students']) || $matches($current) || !array_filter($headings,$matches)) $active[] = $paper;
+        else $others[] = $paper;
+    }
+    return [$active,$others];
+}
+
 function planClassKey(string $name): string {
     $key = preg_replace('/[^A-Z0-9]/', '', strtoupper($name));
     return match ($key) {

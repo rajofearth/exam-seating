@@ -221,7 +221,7 @@ function xlsxExportJumbo(array $papers, array $opts): string {
     $topLines = [
         ["M.S.P. Mandal's", 14],
         ['Deogiri College, Chhatrapati Sambhajinagar', 15],
-        ['Theory End Semester Examination (UG) OCT. / NOV. 2026', 16],
+        [$opts['examTitle'] ?? 'Theory End Semester Examination (UG) OCT. / NOV. 2026', 16],
         ['SEATING ARRANGEMENT', 16],
         [$opts['facultyLines'][0] ?? '', 17],
         [$opts['facultyLines'][1] ?? '', 17],
