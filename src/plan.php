@@ -37,10 +37,10 @@ function planClassKey(string $name): string {
     return match ($key) {
         'BSCBIOINFORMATICS' => 'BSCBIOINF',
         'BSCBIOTECHNOLOGY' => 'BSCBIOTECH',
-        'BSCCOMPUTERSCI', 'BSCCOMPUTERSCIENCE', 'BCS' => 'BSCCS',
-        'BSCDATASCIENCE', 'BSCDS' => 'BSCDATASCI',
+        'BSCCOMPUTERSCI', 'BSCCOMPUTERSCIENCE', 'BCS', 'COMPUTERSCIENCE' => 'BSCCS',
+        'BSCDATASCIENCE', 'BSCDS', 'DATASCIENCE' => 'BSCDATASCI',
         'BSCFORENSICSCIENCE' => 'BSCFORENSICSCI',
-        'BSCINFORMATIONTECH', 'BSCINFORMATIONTECHNOLOGY' => 'BSCIT',
+        'BSCINFORMATIONTECH', 'BSCINFORMATIONTECHNOLOGY', 'INFORMATIONTECHNOLOGY' => 'BSCIT',
         'BVOCMULTIMEDIAANIMATION' => 'BVOCMA',
         default => $key,
     };
@@ -129,8 +129,6 @@ function planCoverage(array $papers, array $rows, array $halls): array {
         if ($used[$key][$side] > $capacity) $courses[$id]['error'] = "$raw exceeds its $capacity benches.";
         $courses[$id]['assignments'][] = compact('hallName','side','capacity','count','deskOffset');
     }
-    $subjects = [];
-    foreach ($courses as $c) $subjects[planSubjectKey($c['name'])][$c['code']] = true;
     foreach ($courses as $id=>&$course) {
         if (!$course['uploads']) {
             $missing += $course['count'];
@@ -147,8 +145,10 @@ function planCoverage(array $papers, array $rows, array $halls): array {
         }
         if (count($course['uploads']) > 1) $course['error'] = "Different rosters use $label. Check the files and keep the correct one.";
         elseif (!$subject) $course['error'] = "Missing course name for $label.";
-        elseif (isset($subjects[$subject]) && !isset($subjects[$subject][$course['code']]))
-            $course['error'] = "The course name in {$paper['fileName']} belongs to another code on this sheet.";
+        elseif ($course['className'] && planClassKey($course['className']) !== planClassKey($paper['className']))
+            $course['error'] = "Class differs from the plan for $code. Expected {$course['className']}.";
+        elseif ($course['name'] !== $course['code'] && planClassKey($subject) !== planClassKey($course['name']))
+            $course['error'] = "Course name differs from the plan for $code. Expected {$course['name']}.";
         elseif ($size !== $course['count']) $course['error'] = "$label has $size students but {$course['count']} planned seats. Check the PDF or sheet.";
         elseif (isset($course['strength']) && $course['strength'] !== $size)
             $course['error'] = "$label has $size students but the sheet lists a strength of {$course['strength']}.";

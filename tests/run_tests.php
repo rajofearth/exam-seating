@@ -267,6 +267,15 @@ $both = assignFromPlan([...$csOnly,$bio],$sharedRows,$halls);
 assertEq([$both[0] === $csOnly[0], $both[1]['assignments'][0]['deskOffset']],[true,2],
     'Late equal-size PDF keeps existing desks in reversed upload order');
 $sharedCoverage = planCoverage($both,$sharedRows,$halls);
+require_once $root.'/src/review.php';
+$suggestions = reviewSuggestions(['courseCode'=>'']+$bio,$sharedCoverage['courses']);
+assertEq($suggestions[0]['className'],'B.Sc. Bioinformatics','Rank the correct class first for a shared subject');
+assertEq(reviewSuggestions(['courseCode'=>'','courseName'=>'Unknown']+$cs,$sharedCoverage['courses']),[],
+    'Class and strength alone cannot suggest a paper');
+assertTrue(!empty(planCoverage([['courseName'=>'Incorrect name']+$cs],$sharedRows,$halls)['issues']),
+    'Require review when the code is correct but the subject is not');
+assertTrue(!empty(planCoverage([['className'=>'M.A. History']+$batch[0]],$plan,$halls)['issues']),
+    'Require review for conflicting class even with unique code and matching strength');
 assertEq([$sharedCoverage['filled'],$sharedCoverage['missing'],count($sharedCoverage['courses'])],[2,2,3],
     'Shared-code coverage is per class and course');
 assertTrue(!empty(planCoverage([$cs,['className'=>'Unknown']+$bio],$sharedRows,$halls)['issues']),

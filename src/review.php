@@ -12,9 +12,10 @@ function reviewSuggestions(array $paper, array $courses): array {
         $score = ($code === $c['code'] ? 8 : 0) + ($name && $name === $subject ? 7 : 0);
         if (!$score && strlen($name)>5 && abs(strlen($name)-strlen($subject)) <= 2
             && strlen($subject)<150 && levenshtein($name,$subject)<=2) $score = 4;
+        if (!$score) continue;
         if ($class === planClassKey($c['className'])) $score += 3;
         if (count($paper['students']) === $c['count']) $score += 2;
-        if ($score >= 4) $ranked[$key] = $score;
+        $ranked[$key] = $score;
     }
     arsort($ranked);
     $options = [];
