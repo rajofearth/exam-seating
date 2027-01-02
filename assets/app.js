@@ -8,7 +8,7 @@ function toast(message, error = false) {
   el.classList.toggle('is-error', error);
   toastTimer = setTimeout(() => el.textContent = '', error ? 5500 : 2800);
 }
-async function send(payload, focus = false, skipped = [], quietToast = false) {
+async function send(payload, focus = false, quietToast = false) {
   const upload = payload instanceof FormData;
   const json = { 'Content-Type': 'application/json', 'X-Seating-Fragments': '1' };
   try {
@@ -61,10 +61,7 @@ async function send(payload, focus = false, skipped = [], quietToast = false) {
       next?.focus();
       if (next && active.selectionStart != null) next.setSelectionRange(active.selectionStart,active.selectionEnd);
     }
-    if (!quietToast) {
-      if (skipped.length && data.ok) toast('Skipped (>5 MB): '+skipped.join(', ')+'. '+(data.toast || ''), true);
-      else toast(data.toast, !data.ok);
-    }
+    if (!quietToast) toast(data.toast, !data.ok);
     return data;
   } catch {
     if (!quietToast) toast(upload ? 'Upload failed — check file size (max 5.0 MB) and format.' : 'Request failed', true);
@@ -89,10 +86,10 @@ async function importBatches(files, action) {
   if (!files?.length) return;
   const validFiles = [], skipped = [];
   for (const file of files) {
-    if (file.size > 5242880) skipped.push(file.name+' ('+(file.size/1048576).toFixed(1)+' MB)');
+    if (file.size > 5242880) skipped.push(file.name);
     else validFiles.push(file);
   }
-  if (!validFiles.length) return toast('File too large: '+skipped.join(', ')+' — max is 5.0 MB.', true);
+  if (!validFiles.length && action === 'upload_plan') return toast('Choose a plan under 5 MB.', true);
   // Leave room for multipart headers below PHP's default POST and file limits.
   const batches = [[]];
   let bytes = 0;
@@ -109,16 +106,17 @@ async function importBatches(files, action) {
   for (const batch of batches) {
     const form = new FormData(); form.set('action', action);
     form.set('fileCount', batch.length);
+    if (!done) for (const name of skipped) form.append('oversize[]', name);
     for (const file of batch) form.append('files[]', file);
     if (batches.length === 1) {
       toast(action === 'upload_plan' ? 'Reading plan...' : 'Importing files...');
-      return send(form,false,skipped);
+      return send(form);
     }
     if (done + batch.length < validFiles.length) form.set('deferRender', '1');
     toast('Importing '+validFiles.length+' files · '+done+' complete');
-    const result = await send(form, false, [], true);
+    const result = await send(form, false, true);
     if (!result?.ok) {
-      if (done && !result?.rail) await send({action:'refresh'}, false, [], true);
+      if (done && !result?.rail) await send({action:'refresh'}, false, true);
       return toast(done+' of '+validFiles.length+' files processed. '+(result?.toast || 'Import failed.')+' Retry the selection. Already loaded files are skipped.', true);
     }
     for (const key in totals) totals[key] += result.stats[key];
@@ -130,8 +128,7 @@ async function importBatches(files, action) {
   if (repaired) summary.push('Updated headers in '+repaired+' PDFs.');
   if (duplicates) summary.push('Skipped '+duplicates+(duplicates === 1 ? ' duplicate.' : ' duplicates.'));
   if (totals.failed) summary.push('Could not import '+totals.failed+' files.');
-  if (skipped.length) summary.push('Skipped (>5 MB): '+skipped.join(', ')+'.');
-  toast(summary.join(' '), skipped.length > 0);
+  toast(summary.join(' '), totals.failed > 0);
 }
 async function download(button) {
   const label = button.querySelector('.export-label'), original = label.textContent;

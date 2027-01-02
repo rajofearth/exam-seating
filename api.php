@@ -32,13 +32,13 @@ function uploads($files) {
     $paths = (array)($files['tmp_name'] ?? []);
     $errors = (array)($files['error'] ?? []);
     foreach ((array)($files['name'] ?? []) as $i => $name) {
+        $error = null;
         if (in_array($errors[$i], [UPLOAD_ERR_INI_SIZE,UPLOAD_ERR_FORM_SIZE], true)) {
             $limit = min(5242880, ini_parse_quantity(ini_get('upload_max_filesize')) ?: 5242880);
-            throw new RuntimeException("$name exceeds upload limit (".mbSize($limit).' max).');
-        }
-        if ($errors[$i] || !is_uploaded_file($paths[$i])) throw new RuntimeException("Upload failed for $name.");
-        if (($size = filesize($paths[$i])) > 5242880) throw new RuntimeException("$name is ".mbSize($size).' — max is 5.0 MB.');
-        yield ['fileName'=>$name, 'path'=>$paths[$i]];
+            $error = 'Exceeds server upload limit ('.mbSize($limit).' max).';
+        } elseif ($errors[$i] || !is_uploaded_file($paths[$i])) $error = 'Upload failed. Try again.';
+        elseif (filesize($paths[$i]) > 5242880) $error = 'Exceeds the 5 MB file limit.';
+        yield ['fileName'=>$name, 'path'=>$paths[$i], 'error'=>$error];
     }
 }
 function importPapers(&$state, $action, &$stats) {
@@ -53,9 +53,19 @@ function importPapers(&$state, $action, &$stats) {
         if (isset($existing['_source'])) $seen[$existing['_source']] = $i;
     }
     $rosters = array_fill_keys(array_map('rosterKey',editablePapers($state['papers'])),true);
-    foreach ($files as ['fileName'=>$name, 'path'=>$path]) {
+    foreach ((array)($_POST['oversize'] ?? []) as $name) {
+        if (!is_string($name) || $name === '') continue;
+        $state['failedUploads'][$name] = 'Exceeds the 5 MB file limit.';
+        $failed++;
+    }
+    foreach ($files as $file) {
+        ['fileName'=>$name, 'path'=>$path] = $file;
         $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-        if (!$jumbo && $ext !== 'pdf') throw new RuntimeException("$name is not a PDF file.");
+        if (!empty($file['error']) || ($ext !== 'pdf' && (!$jumbo || $ext !== 'xlsx'))) {
+            $state['failedUploads'][$name] = $file['error'] ?? ($jumbo ? 'Choose a PDF or XLSX file.' : 'Choose an attendance PDF.');
+            $failed++;
+            continue;
+        }
         $bytes = @file_get_contents($path);
         if ($bytes === false || $bytes === '') {
             $state['failedUploads'][$name] = 'Empty or unreadable file. Choose a new copy.';
@@ -68,18 +78,20 @@ function importPapers(&$state, $action, &$stats) {
         // Re-read the same file when an older import saved placeholder headers.
         $repair = $old && $ext === 'pdf' && ($old['_original']['courseCode'] ?? '') === 'DSC-1/COURSE/101';
         if (isset($seen[$key]) && !$repair) { unset($state['failedUploads'][$name]); $duplicates++; continue; }
-        $paper = match ($ext) {
-            'pdf' => parseAttendancePdf($bytes, $name),
-            'xls','xlsx' => xlsxParseClassFile($bytes, $name),
-            default => throw new RuntimeException("$name must be a .pdf or .xlsx file."),
-        };
+        try {
+            $paper = $ext === 'pdf' ? parseAttendancePdf($bytes, $name) : xlsxParseClassFile($bytes, $name);
+        } catch (Throwable $e) {
+            $state['failedUploads'][$name] = 'Could not read this file. Check its format and upload a new copy.';
+            $failed++;
+            continue;
+        }
+        unset($state['failedUploads'][$name]);
         if ($ext === 'pdf') {
             if (!$paper['students']) {
                 $state['failedUploads'][$name] = 'No student rows found. Upload a text PDF with PRNs and seat numbers.';
                 $failed++;
                 continue;
             }
-            unset($state['failedUploads'][$name]);
             $seen[$key] = -1;
             $roster = rosterKey($paper);
             if (isset($rosters[$roster])) { $duplicates++; continue; }
@@ -197,6 +209,7 @@ function changeState(&$s, &$halls, $action, $input, &$stats = null) {
             return;
         case 'upload_plan':
             $file = uploads($_FILES['files'] ?? [])->current();
+            if (!empty($file['error'])) throw new RuntimeException($file['error']);
             if (!$file || strtolower(pathinfo($file['fileName'],PATHINFO_EXTENSION)) !== 'xlsx')
                 throw new RuntimeException('Choose an Excel plan (.xlsx).');
             $sheets = readPlanSheets(file_get_contents($file['path']),$headings);
