@@ -244,6 +244,17 @@ assertEq([$cs['courseCode'],$cs['courseName'],$cs['date'],$cs['time']],
 assertEq([$bio['className'],$cs['className']],['B.Sc. Bioinf.','B.Sc. CS'],'Programme comes from the roster on generic PDFs');
 assertEq(pdfInferClassName('Attendance Sheet B.Com./BCA Sem I','mixed.pdf',[...$cs['students'],...$bio['students']]),
     'mixed','Mixed seat prefixes do not silently select a programme');
+$sharedSheet = new XlsxSheet('Session',[20,36,10,15,11]);
+foreach (['SEATING ARRANGEMENT','Under Graduate','First  Year Semester I (Repeater)'] as $line) $sharedSheet->title(18,$line,1);
+$sharedSheet->row(18,['Class','Course Code Course Name','Strength','Hall','Capacity'],1);
+$sharedSheet->merge(1,1,2);
+$sharedSheet->row(18,['B.Sc. Bioinformatics','GE/OE-1/ENG/103 Writing Skills',2,'112-A',2],1);
+$sharedSheet->row(18,['','GE/OE-1/PSY/103 Psychology of Addictions',1,'112-A',1],1);
+$sharedSheet->row(18,['B.Sc. CS','GE/OE-1/PSY/103 Psychology of Addictions',1,'112-A',1],1);
+$sharedRows = readPlanSheets(xlsxBuildWorkbook([$sharedSheet]),$headings)['Session'];
+assertEq($headings['Session'],['semesterLine'=>'First Year Semester I (Repeater)','facultyLines'=>['Under Graduate']],
+    'Read the semester and faculty from the selected sheet');
+assertEq($sharedRows[1]['className'],'B.Sc. Bioinformatics','Merged class continues across different course codes');
 
 // 7. XLSX export round-trip & formula check
 $classXlsx = xlsxExportClassSheet($assigned[0]);
