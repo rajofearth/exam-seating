@@ -148,7 +148,9 @@ function renderRailHtml($state,$ctx) {
         }
         $list = classGroup('Included',$groups[0],$totals[0]).classGroup('Excluded',$groups[1],$totals[1],true);
         $sessions = ['Morning Session','Afternoon Session'];
-        $layout = ['jumboFaculty'=>['Faculty group',['science'=>'Science & B.Voc. (Science)','arts-comm'=>'Arts & Commerce']],
+        $facultyOptions = ['science'=>'Science & B.Voc. (Science)','arts-comm'=>'Arts & Commerce'];
+        if (!empty($planFacultyLines)) $facultyOptions['plan'] = 'From seating plan';
+        $layout = ['jumboFaculty'=>['Faculty group',$facultyOptions],
             'jumboSemesterLine'=>'Semester line',['jumboSessionName'=>['Session',array_combine($sessions,$sessions)],'jumboDate'=>'Date'],'jumboTime'=>'Time'];
         $details = '<details id="report-details" class="rail-section"><summary>Report details</summary>'
             .'<label class="check-row"><input type="checkbox" '.($includeSrNo?'checked ':'').'data-jumbo-meta="includeSrNo"><span>Show serial numbers</span></label>'

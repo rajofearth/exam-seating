@@ -47,5 +47,9 @@ function reportOptions($state, $kind) {
     ['jumboSessionName'=>$sessionName, 'jumboDate'=>$date, 'jumboTime'=>$time] = $state;
     return compact('sessionName','date','time') + ['mode'=>$kind === 'daily' ? 'daily-report' : 'seating-plan',
         'sessionLine'=>"$sessionName     Date : $date          Time : $time", 'includeSrNo'=>$state['includeSrNo'],
-        'semesterLine'=>$state['jumboSemesterLine'], 'facultyLines'=>$state['jumboFaculty'] === 'arts-comm' ? ARTS_COMMERCE_FACULTY_LINES : SCIENCE_FACULTY_LINES];
+        'semesterLine'=>$state['jumboSemesterLine'], 'facultyLines'=>match ($state['jumboFaculty']) {
+            'plan' => $state['planFacultyLines'],
+            'arts-comm' => ARTS_COMMERCE_FACULTY_LINES,
+            default => SCIENCE_FACULTY_LINES,
+        }];
 }

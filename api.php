@@ -108,7 +108,11 @@ function changeState(&$s, &$halls, $action, $input) {
         case 'toggle_hall_modal': $s['showHallModal'] = !empty($input['open']); return;
         case 'set_pick_hall': $s['pickHallName'] = (string)($input['hallName'] ?? '32'); return;
         case 'set_pick_side': $s['pickHallSide'] = ($input['side'] ?? '') === 'B' ? 'B' : 'A'; return;
-        case 'clear_all': unset($s['planSheets'],$s['planSheet'],$s['planName']); $s = EMPTY_SELECTION + ['papers'=>[]] + $s; return;
+        case 'clear_all':
+            unset($s['planSheets'],$s['planSheet'],$s['planName'],$s['planHeadings'],$s['planFacultyLines']);
+            if ($s['jumboFaculty'] === 'plan') $s['jumboFaculty'] = 'science';
+            $s = EMPTY_SELECTION + ['papers'=>[]] + $s;
+            return;
         case 'select_paper': case 'jump_to_class':
             $s = EMPTY_SELECTION + $s;
             if ($action === 'jump_to_class') $s['mode'] = 'class';
@@ -127,16 +131,18 @@ function changeState(&$s, &$halls, $action, $input) {
         case 'update_paper_meta': if ($idx !== false && in_array($field,PAPER_FIELDS,true)) $papers[$idx][$field] = (string)$value; return;
         case 'update_jumbo_meta':
             if ($field === 'includeSrNo') $s[$field] = (bool)$value;
-            elseif ($field === 'jumboFaculty') $s[$field] = $value === 'arts-comm' ? $value : 'science';
+            elseif ($field === 'jumboFaculty') $s[$field] = $value === 'plan' && !empty($s['planFacultyLines'])
+                ? 'plan' : ($value === 'arts-comm' ? $value : 'science');
             elseif (in_array($field,['jumboSessionName','jumboDate','jumboTime','jumboSemesterLine'],true)) $s[$field] = (string)$value;
             return;
         case 'upload_plan':
             $file = uploads($_FILES['files'] ?? [])->current();
             if (!$file || strtolower(pathinfo($file['fileName'],PATHINFO_EXTENSION)) !== 'xlsx')
                 throw new RuntimeException('Choose an Excel plan (.xlsx).');
-            $sheets = readPlanSheets(file_get_contents($file['path']));
+            $sheets = readPlanSheets(file_get_contents($file['path']),$headings);
             if (!$sheets) throw new RuntimeException('No plan sheet with Hall and Capacity columns found.');
             $s['planSheets'] = $sheets;
+            $s['planHeadings'] = $headings;
             $s['planName'] = $file['fileName'];
             $s['planSheet'] = (string)array_key_first($sheets);
             return 'Plan loaded. Check the selected sheet.';
@@ -147,6 +153,25 @@ function changeState(&$s, &$halls, $action, $input) {
             $plan = $s['planSheets'][$s['planSheet'] ?? ''] ?? [];
             $papers = assignFromPlan($papers,$plan,$halls,$before);
             if (!$before['changes']) return 'Seats already match this sheet.';
+            // Keep printouts and exports in the same order as the coordinator's sheet.
+            $heading = $s['planHeadings'][$s['planSheet']] ?? [];
+            $ordered = [];
+            foreach ($before['courses'] as $course) {
+                if (!$course['uploads']) continue;
+                $i = $course['uploads'][0];
+                $p = $papers[$i];
+                foreach (['className'=>$course['className'],'semesterLine'=>$heading['semesterLine'] ?? ''] as $key=>$value) {
+                    if ($value !== '' && $p[$key] === ($p['_original'][$key] ?? null)) $p[$key] = $value;
+                }
+                if (!empty($heading['facultyLines'])) $p['facultyLines'] = $heading['facultyLines'];
+                $ordered[$i] = $p;
+            }
+            $papers = array_values($ordered + $papers);
+            if (!empty($heading['facultyLines'])) {
+                $s['planFacultyLines'] = $heading['facultyLines'];
+                $s['jumboFaculty'] = 'plan';
+            }
+            if (isset($heading['semesterLine'])) $s['jumboSemesterLine'] = $heading['semesterLine'];
             $filter = 'all';
             $s['activePaperId'] = 'all';
             $assigned = array_sum($before['changes']);
