@@ -130,6 +130,8 @@ function renderRailHtml($state,$ctx) {
             .'<progress value="'.$coverage['filled'].'" max="'.max(1,$coverage['total']).'"></progress>',' role="status"');
     }
     $missingList = classGroup('Missing PDFs',$missingRows,$coverage['missing'] ?? 0,true);
+    $classCounts = array_count_values(array_column($papers,'className'));
+    $paperTitle = static fn($p) => $p['className'].(($classCounts[$p['className']] ?? 0)>1 ? ' · '.($p['courseName'] ?: $p['courseCode']) : '');
     if ($mode !== 'class') {
         foreach ($papers as $p) {
             $id = ' data-id="'.h($p['id']).'"';
@@ -142,7 +144,7 @@ function renderRailHtml($state,$ctx) {
             $status = $ready ? span('jumbo-count tabular',$size) : '<button type="button" class="link-warn" data-action="jump_to_class"'.$id.'>Assign halls</button>';
             if ($ready && !empty($p['students']) && seatedCount($p)<count($p['students']))
                 $status = span('jumbo-count tabular',seatedCount($p).' of '.count($p['students']).' seated');
-            $groups[$group][] = box('jumbo-item','<label class="jumbo-check">'.$check.span('jumbo-name',$p['className']).'</label>'.$status);
+            $groups[$group][] = box('jumbo-item','<label class="jumbo-check">'.$check.span('jumbo-name',$paperTitle($p)).'</label>'.$status);
         }
         $list = classGroup('Included',$groups[0],$totals[0]).classGroup('Excluded',$groups[1],$totals[1],true);
         $sessions = ['Morning Session','Afternoon Session'];
@@ -174,7 +176,7 @@ function renderRailHtml($state,$ctx) {
         elseif (!$seated && $listed !== null) $sub .= ' · Ready to assign';
         $on = !$isAllSelected && ($activePaper['id']??null)===$p['id'];
         $text = '<button type="button" class="class-choice" data-action="select_paper" data-id="'.h($p['id']).'" aria-pressed="'.($on?'true':'false').'">'
-            .span('paper-name',$p['className']).span('paper-sub tabular',$sub).'</button>';
+            .span('paper-name',$paperTitle($p)).span('paper-sub tabular',$sub).'</button>';
         $groups[$group][] = box('paper-item'.($on?$selected:''),$text.removeButton('delete_paper',$p['id'],$p['className']));
     }
     $list .= $listed===null ? implode('',$groups[0]) : classGroup('Matched',$groups[0],$totals[0]).$missingList.classGroup('Outside plan',$groups[1],$totals[1],true);
