@@ -124,7 +124,8 @@ function renderRailHtml($state,$ctx) {
         foreach ($listed as $course) {
             if ($course['uploads']) continue;
             $title = implode(' · ',array_filter([$course['className'],$course['name']]));
-            $missingRows[] = box('missing-course',span('paper-name',$title).span('paper-sub',$course['code'].' / '.$course['count'].' seats'));
+            $ms = strtolower($title.' '.$course['code']);
+            $missingRows[] = box('missing-course',span('paper-name',$title).span('paper-sub',$course['code'].' / '.$course['count'].' seats'),' data-search="'.h($ms).'"');
         }
         $progress = box('coverage',span('coverage-count',"{$coverage['filled']} of {$coverage['total']} planned seats filled")
             .'<progress value="'.$coverage['filled'].'" max="'.max(1,$coverage['total']).'"></progress>',' role="status"');
@@ -177,17 +178,25 @@ function renderRailHtml($state,$ctx) {
         elseif ($seated && isset($coverage['changes'][$key])) $sub .= ' / Differs from plan';
         elseif (!$seated && $listed !== null) $sub .= ' · Ready to assign';
         $on = !$isAllSelected && ($activePaper['id']??null)===$p['id'];
+        $hallsText = implode(' ', array_map(fn($a) => hallLabel($a['hallName'], $a['side']), $p['assignments'] ?? []));
+        $searchKey = strtolower(($p['className'] ?? '').' '.($p['courseCode'] ?? '').' '.($p['courseName'] ?? '').' '.$hallsText);
         $text = '<button type="button" class="class-choice" data-action="select_paper" data-id="'.h($p['id']).'" aria-pressed="'.($on?'true':'false').'">'
             .span('paper-name',$paperTitle($p)).span('paper-sub tabular',$sub).'</button>';
-        $groups[$group][] = box('paper-item'.($on?$selected:''),$text.removeButton('delete_paper',$p['id'],$p['className']));
+        $groups[$group][] = box('paper-item'.($on?$selected:''),$text.removeButton('delete_paper',$p['id'],$p['className']),' data-search="'.h($searchKey).'"');
     }
     $list .= $listed===null ? implode('',$groups[0]) : classGroup('Matched',$groups[0],$totals[0]).$missingList.classGroup('Outside plan',$groups[1],$totals[1],true);
     if (!empty($activePaper['students'])) $meta = box('meta-toggle-row',span('meta-code',$activePaper['courseCode'])
         .'<button type="button" class="link-accent" data-action="toggle_meta">'.($editingMeta?'Hide header fields':'Edit sheet header').'</button>');
     if ($editingMeta && $activePaper) $meta .= box('meta-box',fields($activePaper,['className'=>'Class',['courseCode'=>'Course code','date'=>'Date'],
         'courseName'=>'Course name','semesterLine'=>'Semester heading','time'=>'Time'],'data-paper-meta="%s" data-id="'.h($activePaper['id']).'"'));
+    $classSearch = ($n > 0 || $missingRows)
+        ? box('rail-search','<input type="search" id="class-search" placeholder="Search classes, codes, halls..." aria-label="Search classes">')
+        : '';
+    $searchEmpty = ($n > 0 || $missingRows)
+        ? '<p class="empty-hint search-empty" id="class-search-empty" hidden>No matching classes.</p>'
+        : '';
     $first = section('Classes',($n || $listed)?'<button type="button" class="link-muted" data-action="clear_all">Clear all</button>':'',
-        $progress.actionButton('upload','btn-surface btn-block','Add attendance PDFs','upload',['trigger-upload'=>'pdf-upload-input']).($list?box('paper-list',$list):'').$meta);
+        $progress.actionButton('upload','btn-surface btn-block','Add attendance PDFs','upload',['trigger-upload'=>'pdf-upload-input']).$classSearch.($list?box('paper-list',$list):'').$searchEmpty.$meta);
     $auto = actionButton('upload','btn-surface btn-block mb-2','Upload Excel plan','upload',['trigger-upload'=>'plan-upload-input']);
     if ($listed !== null) {
         $options = '';

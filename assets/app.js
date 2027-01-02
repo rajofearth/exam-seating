@@ -18,6 +18,7 @@ async function send(payload, focus = false, skipped = [], quietToast = false) {
     const details = byId('report-details')?.open;
     const dialog = byId('hall-modal');
     const search = byId('hall-search')?.value, wing = byId('hall-wing')?.value;
+    const classQuery = byId('class-search')?.value || '';
     if (!data.ok && dialog) {
       if (payload.action === 'halls_update') {
         const field = dialog.querySelector('input[data-index="'+payload.index+'"]');
@@ -30,6 +31,7 @@ async function send(payload, focus = false, skipped = [], quietToast = false) {
       if (typeof data[slot] === 'string') byId(slot+'-slot').innerHTML = data[slot];
     if (['set_mode','jump_to_class','clear_all'].includes(payload.action)) switchPane(false);
     if (details && byId('report-details')) byId('report-details').open = true;
+    setupRailSearch('class-search', '.paper-list .paper-item[data-search], .paper-list .missing-course[data-search]', 'class-search-empty', classQuery);
     if (data.modal != null) {
       setupHalls(payload.action === 'halls_add' ? payload.name : search, payload.action === 'halls_add' ? '' : wing);
       if (dialog && !byId('hall-modal')) document.querySelector('[data-open="1"]')?.focus();
@@ -144,7 +146,29 @@ function setupHalls(search='', wing='') {
   input.oninput();
   if (!matchMedia("(pointer: coarse)").matches) input.focus();
 }
+function setupRailSearch(inputId, itemSelector, emptyId, initial = '') {
+  const input = byId(inputId);
+  if (!input) return;
+  input.value = initial;
+  const apply = () => {
+    const q = input.value.trim().toLowerCase();
+    let shown = 0;
+    for (const row of document.querySelectorAll(itemSelector)) {
+      const match = !q || (row.dataset.search || '').includes(q);
+      row.hidden = !match;
+      if (match) shown++;
+    }
+    for (const group of document.querySelectorAll('.paper-list .class-group')) {
+      group.hidden = !group.querySelector('[data-search]:not([hidden])');
+    }
+    const empty = byId(emptyId);
+    if (empty) empty.hidden = !q || shown > 0;
+  };
+  input.oninput = apply;
+  if (initial) apply();
+}
 setupHalls();
+setupRailSearch('class-search', '.paper-list .paper-item[data-search], .paper-list .missing-course[data-search]', 'class-search-empty');
 function switchPane(preview) {
   document.body.classList.toggle('previewing',preview);
   for (const button of document.querySelectorAll('.mobile-view button'))
