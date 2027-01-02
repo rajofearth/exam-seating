@@ -14,6 +14,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+import pymupdf
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -46,6 +47,7 @@ def start_server(root: Path, sessions: Path, log_path: Path):
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         if process.poll() is not None:
+            log.close()
             raise RuntimeError(f"php server exited early; see {log_path}")
         try:
             with urllib.request.urlopen(url, timeout=1) as response:
@@ -53,6 +55,8 @@ def start_server(root: Path, sessions: Path, log_path: Path):
                     return process, log, url
         except Exception:
             time.sleep(0.15)
+    stop_server(process)
+    log.close()
     raise RuntimeError(f"php server did not start; see {log_path}")
 
 
@@ -87,6 +91,19 @@ def upload(page, selector: str, files: list[Path]) -> None:
     wait_ready(page)
 
 
+def check_print(page, mode: str) -> None:
+    # A preview can look fine while offscreen classes print as blank pages.
+    with pymupdf.open(stream=page.pdf(format="A4", prefer_css_page_size=True), filetype="pdf") as pdf:
+        pages = [p.get_text() for p in pdf]
+    if not pages or any(not text.strip() for text in pages):
+        raise AssertionError(f"{mode} printed a blank page")
+    if mode == "all-classes":
+        expected = page.locator("#viewport-slot tbody tr td:nth-child(2)").all_text_contents()
+        printed = re.findall(r"\b2527\d{6}\b", "\n".join(pages))
+        if len(printed) != STUDENTS or sorted(printed) != sorted(expected):
+            raise AssertionError("printed student IDs differ from the preview")
+
+
 def run(pack: Path, export_root: Path, browser_path: Path | None) -> None:
     root = Path(__file__).resolve().parents[2]
     plan = pack / "plan.xlsx"
@@ -96,7 +113,7 @@ def run(pack: Path, export_root: Path, browser_path: Path | None) -> None:
     for sheet, expected in SHEETS.items():
         if len(files_by_sheet[sheet]) != expected:
             raise AssertionError(f"{sheet}: expected {expected} PDFs, found {len(files_by_sheet[sheet])}")
-    files = [path for sheet in SHEETS for path in files_by_sheet[sheet]]
+    files = [path for sheet in reversed(SHEETS) for path in reversed(files_by_sheet[sheet])]
     if len(files) != 500:
         raise AssertionError(f"expected 500 PDFs, found {len(files)}")
     export_root.mkdir(parents=True, exist_ok=True)
@@ -169,6 +186,8 @@ def run(pack: Path, export_root: Path, browser_path: Path | None) -> None:
                         for mode, filename in zip(("all-classes", "daily", "jumbo"), EXPORTS):
                             if mode != "all-classes":
                                 action(page, f'[data-mode="{mode}"]')
+                            expect(page.locator(f'[data-kind="{mode}"]')).to_be_visible()
+                            check_print(page, mode)
                             with page.expect_download() as download_info:
                                 page.locator(f'[data-kind="{mode}"]').click()
                             download = download_info.value
