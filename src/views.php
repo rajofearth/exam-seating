@@ -111,6 +111,11 @@ function classGroup($title,$rows,$students,$excluded=false) {
     return box('class-group'.($excluded?' outside':''),
         box('group-title',h($title).span('group-total',"$label · $students students")).implode('',$rows));
 }
+function paperSearch(array $p): string {
+    $halls = array_map(fn($a) => hallLabel($a['hallName'], $a['side']), $p['assignments'] ?? []);
+    $terms = [$p['className'], $p['courseCode'], $p['courseName'], $p['fileName'] ?? '', ...$halls];
+    return ' data-search="'.h(strtolower(implode(' ', $terms))).'"';
+}
 function renderRailHtml($state,$ctx) {
     extract($ctx+$state);
     $list = $meta = $badge = $auto = '';
@@ -134,6 +139,11 @@ function renderRailHtml($state,$ctx) {
     $missingList = classGroup('Missing PDFs',$missingRows,$coverage['missing'] ?? 0,true);
     $classCounts = array_count_values(array_column($papers,'className'));
     $paperTitle = static fn($p) => $p['className'].(($classCounts[$p['className']] ?? 0)>1 ? ' · '.($p['courseName'] ?: $p['courseCode']) : '');
+    $classSearch = ($papers || $missingRows)
+        ? box('rail-search','<input type="search" id="class-search" placeholder="Search classes, codes, halls or files" aria-label="Search classes">')
+        : '';
+    $searchEmpty = $classSearch ? '<p class="empty-hint search-empty" id="class-search-empty" hidden>No matching classes.</p>' : '';
+    $review = renderFileReview($editablePapers,$coverage,$failedUploads ?? []);
     if ($mode !== 'class') {
         foreach ($papers as $p) {
             $id = ' data-id="'.h($p['id']).'"';
@@ -146,7 +156,7 @@ function renderRailHtml($state,$ctx) {
             $status = $ready ? span('jumbo-count tabular',$size) : '<button type="button" class="link-warn" data-action="jump_to_class"'.$id.'>Assign halls</button>';
             if ($ready && !empty($p['students']) && seatedCount($p)<count($p['students']))
                 $status = span('jumbo-count tabular',seatedCount($p).' of '.count($p['students']).' seated');
-            $groups[$group][] = box('jumbo-item','<label class="jumbo-check">'.$check.span('jumbo-name',$paperTitle($p)).'</label>'.$status);
+            $groups[$group][] = box('jumbo-item','<label class="jumbo-check">'.$check.span('jumbo-name',$paperTitle($p)).'</label>'.$status,paperSearch($p));
         }
         $list = classGroup('Included',$groups[0],$totals[0]).classGroup('Excluded',$groups[1],$totals[1],true);
         $sessions = ['Morning Session','Afternoon Session'];
@@ -159,8 +169,8 @@ function renderRailHtml($state,$ctx) {
             .fields($state,$layout,'data-jumbo-meta="%s"').'</details>';
         return $details.section('Report classes',span('section-badge',"$jumboSelectedCount included"),
             actionButton('upload','btn-surface btn-block mb-2','Add Excel or PDF files','upload',['trigger-upload'=>'jumbo-upload-input']).$auto
-            .($list ? box('paper-sub','Selections apply to both reports.') : '')
-            .($list || $missingList ? box('jumbo-list',$list.$missingList) : '<p class="empty-hint">Add attendance PDFs or completed Excel files.</p>'));
+            .$review.($list ? box('paper-sub','Selections apply to both reports.') : '')
+            .$classSearch.($list || $missingList ? box('jumbo-list',$list.$missingList) : '<p class="empty-hint">Add attendance PDFs or completed Excel files.</p>').$searchEmpty);
     }
     $selected = ' is-selected';
     if ($n>1) $list = '<button type="button" class="paper-item paper-item-all'.($isAllSelected?$selected:'').'" data-action="select_paper" data-id="all">'
@@ -179,24 +189,15 @@ function renderRailHtml($state,$ctx) {
         elseif ($seated && isset($coverage['changes'][$key])) $sub .= ' / Differs from plan';
         elseif (!$seated && $listed !== null) $sub .= ' · Ready to assign';
         $on = !$isAllSelected && ($activePaper['id']??null)===$p['id'];
-        $hallsText = implode(' ', array_map(fn($a) => hallLabel($a['hallName'], $a['side']), $p['assignments'] ?? []));
-        $searchKey = strtolower(($p['className'] ?? '').' '.($p['courseCode'] ?? '').' '.($p['courseName'] ?? '').' '.$hallsText);
         $text = '<button type="button" class="class-choice" data-action="select_paper" data-id="'.h($p['id']).'" aria-pressed="'.($on?'true':'false').'">'
             .span('paper-name',$paperTitle($p)).span('paper-sub tabular',$sub).'</button>';
-        $groups[$group][] = box('paper-item'.($on?$selected:''),$text.removeButton('delete_paper',$p['id'],$p['className']),' data-search="'.h($searchKey).'"');
+        $groups[$group][] = box('paper-item'.($on?$selected:''),$text.removeButton('delete_paper',$p['id'],$p['className']),paperSearch($p));
     }
     $list .= $listed===null ? implode('',$groups[0]) : classGroup('Matched',$groups[0],$totals[0]).$missingList.classGroup('Outside plan',$groups[1],$totals[1],true);
     if (!empty($activePaper['students'])) $meta = box('meta-toggle-row',span('meta-code',$activePaper['courseCode'])
         .'<button type="button" class="link-accent" data-action="toggle_meta">'.($editingMeta?'Hide header fields':'Edit sheet header').'</button>');
     if ($editingMeta && $activePaper) $meta .= box('meta-box',fields($activePaper,['className'=>'Class',['courseCode'=>'Course code','date'=>'Date'],
         'courseName'=>'Course name','semesterLine'=>'Semester heading','time'=>'Time'],'data-paper-meta="%s" data-id="'.h($activePaper['id']).'"'));
-    $classSearch = ($n > 0 || $missingRows)
-        ? box('rail-search','<input type="search" id="class-search" placeholder="Search classes, codes, halls..." aria-label="Search classes">')
-        : '';
-    $searchEmpty = ($n > 0 || $missingRows)
-        ? '<p class="empty-hint search-empty" id="class-search-empty" hidden>No matching classes.</p>'
-        : '';
-    $review = renderFileReview($editablePapers,$coverage,$failedUploads ?? []);
     $first = section('Classes',($n || $listed || $review)?'<button type="button" class="link-muted" data-action="clear_all">Clear all</button>':'',
         $progress.actionButton('upload','btn-surface btn-block','Add attendance PDFs','upload',['trigger-upload'=>'pdf-upload-input']).$review.$meta.$classSearch.($list?box('paper-list',$list):'').$searchEmpty);
     $auto = actionButton('upload','btn-surface btn-block mb-2','Upload Excel plan','upload',['trigger-upload'=>'plan-upload-input']);
@@ -244,7 +245,8 @@ function renderRailHtml($state,$ctx) {
                 ' data-action="focus_assignment"'.($on?' data-id="all"':$id));
         }
     }
-    return section('Seating plan',$badge,$auto,' plan-section').$first.($items ? section('Hall assignments','',box('assign-list',$items)) : '');
+    $assignments = $items ? section('Hall assignments',span('section-badge',$activePaper['className']),box('assign-list',$items)) : '';
+    return section('Seating plan',$badge,$auto,' plan-section').$assignments.$first;
 }
 function grid($widths,$head,$body,$foot='',$size='t-115') {
     $cols = implode(array_map(fn($w)=>'<col style="width:'.$w.'%">',$widths));

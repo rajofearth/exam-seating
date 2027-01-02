@@ -19,10 +19,11 @@ async function send(payload, focus = false, skipped = [], quietToast = false) {
     const review = byId('file-review');
     const reopen = review?.open;
     const reviewTop = review?.querySelector('.review-list').scrollTop;
+    const reviewQuery = byId('review-search')?.value;
     const details = byId('report-details')?.open;
     const dialog = byId('hall-modal');
     const search = byId('hall-search')?.value, wing = byId('hall-wing')?.value;
-    const classQuery = byId('class-search')?.value || '';
+    const classQuery = ['clear_all','select_plan_sheet'].includes(payload.action) ? '' : byId('class-search')?.value || '';
     if (!data.ok && dialog) {
       if (payload.action === 'halls_update') {
         const field = dialog.querySelector('input[data-index="'+payload.index+'"]');
@@ -35,11 +36,19 @@ async function send(payload, focus = false, skipped = [], quietToast = false) {
       if (typeof data[slot] === 'string') byId(slot+'-slot').innerHTML = data[slot];
     if (reopen && byId('file-review')) {
       byId('file-review').showModal();
+      if (reviewQuery) {
+        byId('review-search').value = reviewQuery;
+        byId('review-search').dispatchEvent(new Event('input', {bubbles:true}));
+      }
       byId('file-review').querySelector('.review-list').scrollTop = reviewTop;
     }
     if (['set_mode','jump_to_class','clear_all'].includes(payload.action)) switchPane(false);
     if (details && byId('report-details')) byId('report-details').open = true;
-    setupRailSearch('class-search', '.paper-list .paper-item[data-search], .paper-list .missing-course[data-search]', 'class-search-empty', classQuery);
+    setupRailSearch(classQuery);
+    if (['select_paper','jump_to_class','set_mode','select_plan_sheet','clear_all'].includes(payload.action)) {
+      byId('rail-slot').scrollTop = 0;
+      if (byId('viewport-scroll')) byId('viewport-scroll').scrollTop = 0;
+    }
     if (data.modal != null) {
       setupHalls(payload.action === 'halls_add' ? payload.name : search, payload.action === 'halls_add' ? '' : wing);
       if (dialog && !byId('hall-modal')) document.querySelector('[data-open="1"]')?.focus();
@@ -174,29 +183,29 @@ function setupHalls(search='', wing='') {
   input.oninput();
   if (!matchMedia("(pointer: coarse)").matches) input.focus();
 }
-function setupRailSearch(inputId, itemSelector, emptyId, initial = '') {
-  const input = byId(inputId);
+function setupRailSearch(initial = '') {
+  const input = byId('class-search');
   if (!input) return;
   input.value = initial;
   const apply = () => {
     const q = input.value.trim().toLowerCase();
     let shown = 0;
-    for (const row of document.querySelectorAll(itemSelector)) {
+    for (const row of document.querySelectorAll('#rail-slot [data-search]')) {
       const match = !q || (row.dataset.search || '').includes(q);
       row.hidden = !match;
       if (match) shown++;
     }
-    for (const group of document.querySelectorAll('.paper-list .class-group')) {
+    for (const group of document.querySelectorAll('#rail-slot .class-group')) {
       group.hidden = !group.querySelector('[data-search]:not([hidden])');
     }
-    const empty = byId(emptyId);
+    const empty = byId('class-search-empty');
     if (empty) empty.hidden = !q || shown > 0;
   };
   input.oninput = apply;
   if (initial) apply();
 }
 setupHalls();
-setupRailSearch('class-search', '.paper-list .paper-item[data-search], .paper-list .missing-course[data-search]', 'class-search-empty');
+setupRailSearch();
 function switchPane(preview) {
   document.body.classList.toggle('previewing',preview);
   for (const button of document.querySelectorAll('.mobile-view button'))
