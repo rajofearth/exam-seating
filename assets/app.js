@@ -14,6 +14,7 @@ async function send(payload, focus = false, skipped = [], quietToast = false) {
   try {
     const response = await fetch('api.php', { method: 'POST', headers: upload ? {} : json, body: upload ? payload : JSON.stringify(payload) });
     const data = await response.json();
+    if (data.deferred) return data;
     const active = document.activeElement;
     const details = byId('report-details')?.open;
     const dialog = byId('hall-modal');
@@ -54,7 +55,20 @@ async function send(payload, focus = false, skipped = [], quietToast = false) {
     return { ok: false, toast: 'Request failed' };
   }
 }
+let importing = false;
 async function upload(files, action = 'upload_pdfs') {
+  if (importing || !files?.length) return;
+  importing = true;
+  const shell = document.querySelector('.app-shell');
+  shell.inert = true;
+  try {
+    await importBatches(files, action);
+  } finally {
+    importing = false;
+    shell.inert = false;
+  }
+}
+async function importBatches(files, action) {
   if (!files?.length) return;
   const validFiles = [], skipped = [];
   for (const file of files) {
@@ -77,14 +91,19 @@ async function upload(files, action = 'upload_pdfs') {
   let done = 0;
   for (const batch of batches) {
     const form = new FormData(); form.set('action', action);
+    form.set('fileCount', batch.length);
     for (const file of batch) form.append('files[]', file);
     if (batches.length === 1) {
       toast(action === 'upload_plan' ? 'Reading plan...' : 'Importing files...');
       return send(form,false,skipped);
     }
-    toast('Importing files ('+(done+batch.length)+' of '+validFiles.length+')...');
+    if (done + batch.length < validFiles.length) form.set('deferRender', '1');
+    toast('Importing '+validFiles.length+' files · '+done+' complete');
     const result = await send(form, false, [], true);
-    if (!result?.ok) return toast(done+' of '+validFiles.length+' files processed. '+(result?.toast || 'Import failed.'), true);
+    if (!result?.ok) {
+      if (done && !result?.rail) await send({action:'refresh'}, false, [], true);
+      return toast(done+' of '+validFiles.length+' files processed. '+(result?.toast || 'Import failed.')+' Retry the selection. Already loaded files are skipped.', true);
+    }
     for (const key in totals) totals[key] += result.stats[key];
     done += batch.length;
   }

@@ -35,7 +35,7 @@ function uploads($files) {
             $limit = min(5242880, ini_parse_quantity(ini_get('upload_max_filesize')) ?: 5242880);
             throw new RuntimeException("$name exceeds upload limit (".mbSize($limit).' max).');
         }
-        if ($errors[$i] || !is_uploaded_file($paths[$i])) continue;
+        if ($errors[$i] || !is_uploaded_file($paths[$i])) throw new RuntimeException("Upload failed for $name.");
         if (($size = filesize($paths[$i])) > 5242880) throw new RuntimeException("$name is ".mbSize($size).' — max is 5.0 MB.');
         yield ['fileName'=>$name, 'path'=>$paths[$i]];
     }
@@ -56,7 +56,7 @@ function importPapers(&$state, $action, &$stats) {
         $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
         if (!$jumbo && $ext !== 'pdf') throw new RuntimeException("$name is not a PDF file.");
         $bytes = @file_get_contents($path);
-        if ($bytes === false || $bytes === '') continue;
+        if ($bytes === false || $bytes === '') throw new RuntimeException("Cannot read $name. Check that the file is not empty.");
         $key = hash('sha512',$bytes);
         $index = $seen[$key] ?? -1;
         $old = $state['papers'][$index] ?? null;
@@ -117,6 +117,7 @@ function changeState(&$s, &$halls, $action, $input, &$stats = null) {
     $active = activeIndex($s);
     $filter = &$s['selectedHallFilter'];
     switch ($action) {
+        case 'refresh': return;
         case 'upload_pdfs': case 'load_samples': case 'upload_jumbo': return importPapers($s,$action,$stats);
         case 'set_mode':
             if (in_array($input['mode'] ?? 'class', ['class','jumbo','daily'], true)) $s['mode'] = $input['mode'] ?? 'class';
@@ -276,12 +277,17 @@ try {
         }
         $input = str_contains($type,'application/json') ? json_decode(file_get_contents('php://input'),true) : $_POST;
         $action = $_GET['action'] ?? $input['action'] ?? '';
+        if (isset($_POST['fileCount']) && (int)$_POST['fileCount'] !== count($_FILES['files']['name'] ?? []))
+            throw new RuntimeException('The server received an incomplete upload. Check the PHP file limits.');
         $toast = changeState($state,$hallsMaster,$action,$input,$stats);
     }
 } catch (Throwable $error) {
     $ok = false;
     $toast = $error->getMessage();
 }
+// Only the last upload in a selection needs to render the growing list and sheets.
+if ($ok && $stats !== null && !empty($_POST['deferRender']))
+    exit(json_encode(['ok'=>true,'deferred'=>true,'stats'=>$stats]));
 $partial = $ok && isset($_SERVER['HTTP_X_SEATING_FRAGMENTS']);
 if ($partial && $action === 'toggle_hall_modal') exit(json_encode(['ok'=>true,'modal'=>renderModalHtml($state,$hallsMaster)]));
 $ctx = deriveViewContext($state,$hallsMaster);
