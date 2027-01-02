@@ -289,6 +289,12 @@ assertEq(splitSittings($sessionState),[[$cs],[$afternoon]],'Keep different exams
 $sessionState['planSheet'] = 'PM';
 assertEq(splitSittings($sessionState),[[$afternoon],[$cs]],'Changing the sheet brings its roster back');
 
+$oddSheet = new XlsxSheet('Odd labels',[20,50,10,15,11]);
+$oddSheet->row(18,['Class','Paper','Strength','Hall','Capacity'],1);
+$oddSheet->row(18,['B.Sc. CS','cOdE ge / oe - 1 / psy / 103 Subject: Psychology of Addictions',1,'112-A',1],1);
+$oddRows = readPlanSheets(xlsxBuildWorkbook([$oddSheet]))['Odd labels'];
+assertEq($oddRows[0]['course'],'GE/OE-1/PSY/103 Psychology of Addictions','Normalize pasted labels and spaced codes in Excel');
+
 // 7. XLSX export round-trip & formula check
 $blankRow = simplexml_load_string('<row><c r="A1" t="inlineStr"/><c r="B1" t="inlineStr"><is><r><t>Hall</t></r></is></c></row>');
 assertEq(xlsxCells($blankRow,[],['A','B']),['A'=>'','B'=>'Hall'],'Read an empty inline cell next to a rich text cell');

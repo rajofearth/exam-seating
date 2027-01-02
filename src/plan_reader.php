@@ -53,7 +53,15 @@ function readPlanSheets(string $bytes, ?array &$headings = null): array {
             if ($ranges && strcasecmp($cells['D'],'From')===0) continue;
             // A class may span several papers, each of which may span several halls.
             if ($cells['A'] !== '') $className = $cells['A'];
-            if ($cells['B'] !== '') $course = $cells['B'];
+            if ($cells['B'] !== '') {
+                // Some workbooks paste the PDF labels or extra spaces around slashes.
+                $course = preg_replace('/^(?:(?:Course|Paper|Subject)\s*)?Code\b\s*[:=â€“-]?\s*/iu','',$cells['B']);
+                if (preg_match('~^([A-Z][A-Z0-9]*(?:\h*[-./_]\h*[A-Z0-9]+)*\h*/\h*\d{3,4})\b(.*)$~is',$course,$m)) {
+                    $code = strtoupper(preg_replace('/\s+/','',$m[1]));
+                    $titleText = preg_replace('/^(?:Course\s*Name|Subject(?:\s+Name)?|Paper\s*Name)\s*[:=â€“-]\s*/iu','',trim($m[2]));
+                    $course = trim("$code $titleText");
+                }
+            }
             elseif ($hall === '' && $value === '') continue;
             if ($course === '') continue;
             $count = !$ranges && ctype_digit($value) ? (int)$value : 0;
