@@ -270,7 +270,7 @@ function xlsxExportJumbo(array $papers, array $opts): string {
 }
 function xlsxText($node): string {
     $text = (string)$node->t;
-    foreach ($node->r as $run) $text .= $run->t;
+    foreach ($node->r ?? [] as $run) $text .= $run->t;
     return $text;
 }
 function xlsxStrings($zip): array {

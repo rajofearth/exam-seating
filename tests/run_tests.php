@@ -290,6 +290,8 @@ $sessionState['planSheet'] = 'PM';
 assertEq(splitSittings($sessionState),[[$afternoon],[$cs]],'Changing the sheet brings its roster back');
 
 // 7. XLSX export round-trip & formula check
+$blankRow = simplexml_load_string('<row><c r="A1" t="inlineStr"/><c r="B1" t="inlineStr"><is><r><t>Hall</t></r></is></c></row>');
+assertEq(xlsxCells($blankRow,[],['A','B']),['A'=>'','B'=>'Hall'],'Read an empty inline cell next to a rich text cell');
 $classXlsx = xlsxExportClassSheet($assigned[0]);
 $roundTripped = xlsxParseClassFile($classXlsx, 'test_bcs.xlsx');
 assertEq(getPaperStrength($roundTripped), 211, 'Exported class XLSX round-trips cleanly back to 211 students');
