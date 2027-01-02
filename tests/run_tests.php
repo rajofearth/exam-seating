@@ -288,7 +288,10 @@ $sessionState = ['planSheet'=>'AM','papers'=>[$afternoon,$cs],
 assertEq(splitSittings($sessionState),[[$cs],[$afternoon]],'Keep different exams on the same day separate');
 $sessionState['planSheet'] = 'PM';
 assertEq(splitSittings($sessionState),[[$afternoon],[$cs]],'Changing the sheet brings its roster back');
-
+assertTrue(!empty(planCoverage([$cs],$sharedRows,$halls,$sessionState['planHeadings']['PM'])['issues']),
+    'Do not seat a morning paper on an afternoon sheet');
+assertTrue(!empty(planCoverage([$cs],$sharedRows,$halls,['date'=>'18 December 2026'])['issues']),
+    'Do not seat a matching code on the wrong date');
 $oddSheet = new XlsxSheet('Odd labels',[20,50,10,15,11]);
 $oddSheet->row(18,['Class','Paper','Strength','Hall','Capacity'],1);
 $oddSheet->row(18,['B.Sc. CS','cOdE ge / oe - 1 / psy / 103 Subject: Psychology of Addictions',1,'112-A',1],1);

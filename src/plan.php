@@ -55,7 +55,7 @@ function planDesks($assignments): Generator {
 }
 
 // Build desk ranges in sheet order, including courses whose PDF has not arrived.
-function planCoverage(array $papers, array $rows, array $halls): array {
+function planCoverage(array $papers, array $rows, array $halls, array $heading = []): array {
     $directory = $used = $courses = $uploads = $issues = [];
     $changes = $classes = $paperKeys = $rangeOffsets = $unknown = [];
     $total = $filled = $missing = $matched = 0;
@@ -145,6 +145,12 @@ function planCoverage(array $papers, array $rows, array $halls): array {
         }
         if (count($course['uploads']) > 1) $course['error'] = "Different rosters use $label. Check the files and keep the correct one.";
         elseif (!$subject) $course['error'] = "Missing course name for $label.";
+        elseif (!$paper['date'] || !planStartTime($paper['time']))
+            $course['error'] = "Check the exam date and time for $label.";
+        elseif (isset($heading['date']) && strcasecmp($heading['date'],$paper['date']) !== 0)
+            $course['error'] = "Exam date differs from the selected sheet ({$heading['date']}).";
+        elseif (!empty($heading['start']) && $heading['start'] !== planStartTime($paper['time']))
+            $course['error'] = "Exam start differs from the selected sheet ({$heading['start']}).";
         elseif ($course['className'] && planClassKey($course['className']) !== planClassKey($paper['className']))
             $course['error'] = "Class differs from the plan for $code. Expected {$course['className']}.";
         elseif ($course['name'] !== $course['code'] && planClassKey($subject) !== planClassKey($course['name']))
@@ -181,8 +187,8 @@ function planCoverage(array $papers, array $rows, array $halls): array {
     return compact('changes','courses','paperKeys','total','filled','missing','matched','issues');
 }
 
-function assignFromPlan(array $papers, array $rows, array $halls, &$coverage = null): array {
-    $coverage = planCoverage($papers,$rows,$halls);
+function assignFromPlan(array $papers, array $rows, array $halls, &$coverage = null, array $heading = []): array {
+    $coverage = planCoverage($papers,$rows,$halls,$heading);
     if (!$coverage['matched']) throw new RuntimeException('No uploaded course matches this sheet. Assignments unchanged.');
     if ($coverage['issues']) throw new RuntimeException($coverage['issues'][0]);
     foreach ($coverage['changes'] as $id=>$size) {

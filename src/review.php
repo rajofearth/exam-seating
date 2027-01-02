@@ -34,6 +34,7 @@ function renderFileReview(array $papers, ?array $coverage, array $failed): strin
         $reason = $course['error'] ?? '';
         if (!$p['courseCode'] || $p['courseCode']==='DSC-1/COURSE/101') $reason = 'Missing or unclear course code.';
         elseif (!$p['courseName']) $reason = 'Missing or unclear course name.';
+        elseif (!$p['date'] || !planStartTime($p['time'])) $reason = 'Missing or unclear exam date or time.';
         elseif ($coverage && !$course) $reason = 'Class and code do not match this sheet. Check the selected sitting.';
         if (!$reason) continue;
         $options = '';
@@ -43,7 +44,7 @@ function renderFileReview(array $papers, ?array $coverage, array $failed): strin
         }
         $choices = $options ? '<label>Possible matches in this plan<select class="review-choice"><option value="">Choose a match or edit below</option>'.$options.'</select></label>' : '';
         $inputs = '';
-        foreach (['className'=>'Class','courseCode'=>'Course code','courseName'=>'Course name'] as $key=>$label)
+        foreach (['className'=>'Class','courseCode'=>'Course code','date'=>'Exam date','time'=>'Time (10.00 AM to 11.00 AM)','courseName'=>'Course name'] as $key=>$label)
             $inputs .= '<label>'.$label.'<input name="'.$key.'" value="'.h($p[$key]).'" required></label>';
         $rows[] = '<form class="review-item" data-paper="'.h($p['id']).'"><strong>'.h($p['fileName']).'</strong>'
             .span('paper-sub',count($p['students']).' students').'<p>'.h($reason).'</p>'.$choices

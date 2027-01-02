@@ -42,8 +42,8 @@ function parseAttendancePdf(string $binary, string $fileName): array {
     $headerBlob = implode("\n", array_slice($allLines, 0, 15));
     $field = static fn(string $pattern, string $default) =>
         preg_match($pattern, $headerBlob, $m) ? trim($m[1]) : $default;
-    $rawDate = $field('~Date:\s*([0-9A-Za-z/ .-]+?)(?=\s+Time:|\n|$)~i', '30-10-2026');
-    $time = $field('/Time:\s*([0-9.: ]+(?:AM|PM)\s+To\s+[0-9.: ]+(?:AM|PM))/i', '10:00 AM to 11.00 AM');
+    $rawDate = $field('~\bDate\h*:?\h*([0-9A-Za-z/ .-]+?)(?=\h+Time\b|\n|$)~i', '');
+    $time = $field('/\bTime\h*:?\h*(\d{1,2}[.:]\d{2}\h*(?:AM|PM)\h+To\h+\d{1,2}[.:]\d{2}\h*(?:AM|PM))/i', '');
     $time = preg_replace('/\bTo\b/i', 'to', $time);
     [$courseCode,$courseName] = pdfCourseFields($headerBlob);
     $semesterLine = pdfInferSemesterLine($headerBlob);

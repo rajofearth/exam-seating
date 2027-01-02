@@ -122,7 +122,7 @@ function renderRailHtml($state,$ctx) {
     $n = count($editablePapers);
     $groups = [[],[]];
     $totals = [0,0];
-    $coverage = isset($planSheets[$planSheet ?? '']) ? planCoverage($papers,$planSheets[$planSheet],$hallsMaster) : null;
+    $coverage = isset($planSheets[$planSheet ?? '']) ? planCoverage($papers,$planSheets[$planSheet],$hallsMaster,$planHeadings[$planSheet] ?? []) : null;
     $listed = $coverage['courses'] ?? null;
     $missingRows = [];
     $progress = '';

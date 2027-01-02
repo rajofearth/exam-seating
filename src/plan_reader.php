@@ -55,10 +55,10 @@ function readPlanSheets(string $bytes, ?array &$headings = null): array {
             if ($cells['A'] !== '') $className = $cells['A'];
             if ($cells['B'] !== '') {
                 // Some workbooks paste the PDF labels or extra spaces around slashes.
-                $course = preg_replace('/^(?:(?:Course|Paper|Subject)\s*)?Code\b\s*[:=â€“-]?\s*/iu','',$cells['B']);
+                $course = preg_replace('/^(?:(?:Course|Paper|Subject)\s*)?Code\b\s*[:=–-]?\s*/iu','',$cells['B']);
                 if (preg_match('~^([A-Z][A-Z0-9]*(?:\h*[-./_]\h*[A-Z0-9]+)*\h*/\h*\d{3,4})\b(.*)$~is',$course,$m)) {
                     $code = strtoupper(preg_replace('/\s+/','',$m[1]));
-                    $titleText = preg_replace('/^(?:Course\s*Name|Subject(?:\s+Name)?|Paper\s*Name)\s*[:=â€“-]\s*/iu','',trim($m[2]));
+                    $titleText = preg_replace('/^(?:Course\s*Name|Subject(?:\s+Name)?|Paper\s*Name)\s*[:=–-]\s*/iu','',trim($m[2]));
                     $course = trim("$code $titleText");
                 }
             }
@@ -80,7 +80,7 @@ function readPlanSheets(string $bytes, ?array &$headings = null): array {
         $sheets[$title] = $rows;
         $text = implode("\n",$header);
         if (preg_match('/^.*\b(?:Exam|Examination)\b.*$/im',$text,$m)) $headings[$title]['examTitle'] = $m[0];
-        if (preg_match('/\bDate\s*:\s*(\d{1,2}[ .\/-](?:[A-Za-z]+|\d{1,2})[ .\/-]\d{4})/i',$text,$m)) {
+        if (preg_match('/\bDate\b\h*:?\h*(\d{1,2}[ .\/-](?:[A-Za-z]+|\d{1,2})[ .\/-]\d{4})/i',$text,$m)) {
             $date = strtotime(str_replace('/','-',$m[1]));
             if ($date !== false) $headings[$title]['date'] = date('j F Y',$date);
         }

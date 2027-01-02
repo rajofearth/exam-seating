@@ -193,11 +193,13 @@ function changeState(&$s, &$halls, $action, $input, &$stats = null) {
         case 'correct_header':
             if ($idx === false) throw new RuntimeException('File no longer in this sitting.');
             $fields = [];
-            foreach (['className','courseCode','courseName'] as $key) {
+            foreach (['className','courseCode','courseName','date','time'] as $key) {
                 $fields[$key] = trim((string)($input[$key] ?? ''));
-                if ($fields[$key] === '') throw new RuntimeException('Fill in the class, course code and name.');
+                if ($fields[$key] === '') throw new RuntimeException('Complete all the file details.');
             }
-            $fields['courseCode'] = strtoupper($fields['courseCode']);
+            $fields['courseCode'] = strtoupper(preg_replace('/\s+/','',$fields['courseCode']));
+            $fields['date'] = pdfNormalizeDate($fields['date']);
+            $fields['sessionName'] = str_ends_with(planStartTime($fields['time']),'PM') ? 'Afternoon Session' : 'Morning Session';
             $papers[$idx] = $fields + $papers[$idx];
             return 'Header updated. Check the plan before applying.';
         case 'update_paper_meta': if ($idx !== false && in_array($field,PAPER_FIELDS,true)) $papers[$idx][$field] = (string)$value; return;
@@ -224,10 +226,10 @@ function changeState(&$s, &$halls, $action, $input, &$stats = null) {
             return;
         case 'apply_plan':
             $plan = $s['planSheets'][$s['planSheet'] ?? ''] ?? [];
-            $papers = assignFromPlan($papers,$plan,$halls,$before);
+            $heading = $s['planHeadings'][$s['planSheet']] ?? [];
+            $papers = assignFromPlan($papers,$plan,$halls,$before,$heading);
             if (!$before['changes']) return 'Seats already match this sheet.';
             // Keep printouts and exports in the same order as the coordinator's sheet.
-            $heading = $s['planHeadings'][$s['planSheet']] ?? [];
             $ordered = [];
             foreach ($before['courses'] as $course) {
                 if (!$course['uploads']) continue;
