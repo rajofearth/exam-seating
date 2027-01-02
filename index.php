@@ -14,7 +14,8 @@ $ctx = deriveViewContext($state, $hallsMaster);
   <link rel="stylesheet" href="assets/style.css" />
   <input type="file" id="plan-upload-input" accept=".xlsx" hidden />
   <input type="file" id="pdf-upload-input" accept=".pdf" multiple hidden />
-  <input type="file" id="jumbo-upload-input" accept=".xlsx,.xls,.pdf" multiple hidden />
+  <input type="file" id="pdf-folder-input" webkitdirectory multiple hidden />
+  <input type="file" id="jumbo-upload-input" accept=".xlsx,.pdf" multiple hidden />
   <div class="print-root app-shell">
     <div id="header-slot"><?= renderHeaderHtml($state, $ctx) ?></div>
     <div class="mobile-view no-print" role="group" aria-label="Workspace">

@@ -198,8 +198,10 @@ function renderRailHtml($state,$ctx) {
         .'<button type="button" class="link-accent" data-action="toggle_meta">'.($editingMeta?'Hide header fields':'Edit sheet header').'</button>');
     if ($editingMeta && $activePaper) $meta .= box('meta-box',fields($activePaper,['className'=>'Class',['courseCode'=>'Course code','date'=>'Date'],
         'courseName'=>'Course name','semesterLine'=>'Semester heading','time'=>'Time'],'data-paper-meta="%s" data-id="'.h($activePaper['id']).'"'));
+    $upload = box('pdf-actions',actionButton('upload','btn-surface btn-block','Add attendance PDFs','upload',['trigger-upload'=>'pdf-upload-input'])
+        .'<button type="button" class="btn btn-secondary" title="Add all PDFs in a folder and its subfolders" data-trigger-upload="pdf-folder-input">Add folder</button>');
     $first = section('Classes',($n || $listed || $review)?'<button type="button" class="link-muted" data-action="clear_all">Clear all</button>':'',
-        $progress.actionButton('upload','btn-surface btn-block','Add attendance PDFs','upload',['trigger-upload'=>'pdf-upload-input']).$review.$meta.$classSearch.($list?box('paper-list',$list):'').$searchEmpty);
+        $progress.$upload.$review.$meta.$classSearch.($list?box('paper-list',$list):'').$searchEmpty);
     $auto = actionButton('upload','btn-surface btn-block mb-2','Upload Excel plan','upload',['trigger-upload'=>'plan-upload-input']);
     if ($listed !== null) {
         $options = '';

@@ -244,7 +244,13 @@ document.onchange = ({target: el}) => {
   const value = el.type === 'checkbox' ? el.checked : el.value;
   if (action === 'halls_update' && !el.reportValidity()) return;
   if (el.type === 'file') {
-    upload(el.files, el.id === 'plan-upload-input' ? 'upload_plan' : el.id === 'jumbo-upload-input' ? 'upload_jumbo' : 'upload_pdfs');
+    if (el.id === 'pdf-folder-input') {
+      const pdfs = Array.from(el.files).filter(file => /\.pdf$/i.test(file.name));
+      if (pdfs.length) upload(pdfs);
+      else toast('No PDFs found in this folder.', true);
+    } else {
+      upload(el.files, el.id === 'plan-upload-input' ? 'upload_plan' : el.id === 'jumbo-upload-input' ? 'upload_jumbo' : 'upload_pdfs');
+    }
     el.value = '';
   } else if (paperMeta || jumboMeta) send({action:paperMeta?'update_paper_meta':'update_jumbo_meta',field:paperMeta||jumboMeta,id,value},true);
   else if (action) send({...el.dataset, [el.name]:value}, el.type === 'number');
