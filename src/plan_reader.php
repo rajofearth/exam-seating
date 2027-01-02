@@ -22,9 +22,15 @@ function readPlanSheets(string $bytes, ?array &$headings = null): array {
         $rows = $facultyLines = $header = [];
         $course = $className = '';
         $readingFaculty = false;
-        $started = false;
+        $started = $ranges = $serial = false;
         foreach ($ws->sheetData->row as $row) {
-            $cells = xlsxCells($row,$strings,['A','B','C','D','E']);
+            $cells = xlsxCells($row,$strings,['A','B','C','D','E','F','G']);
+            if (!$started && preg_match('/^Sr\.?$/i',$cells['A'])) $serial = true;
+            if ($serial) $cells = array_combine(range('A','F'),array_slice($cells,1));
+            if (strcasecmp($cells['F'],'Hall')===0 && preg_match('/^Seat\s+Numbers?/i',$cells['D'])) {
+                $started = $ranges = true;
+                continue;
+            }
             $hall = $cells['D'];
             $value = $cells['E'];
             if (strcasecmp($hall,'Hall')===0 && strcasecmp($value,'Capacity')===0) {
@@ -43,16 +49,23 @@ function readPlanSheets(string $bytes, ?array &$headings = null): array {
                 continue;
             }
             if (preg_match('/^TOTAL\b/i',$cells['A']) || preg_match('/^TOTAL\b/i',$cells['B'])) break;
+            if ($ranges && strcasecmp($cells['D'],'From')===0) continue;
             // A class may span several papers, each of which may span several halls.
             if ($cells['A'] !== '') $className = $cells['A'];
             if ($cells['B'] !== '') $course = $cells['B'];
             elseif ($hall === '' && $value === '') continue;
             if ($course === '') continue;
-            $count = ctype_digit($value) ? (int)$value : 0;
+            $count = !$ranges && ctype_digit($value) ? (int)$value : 0;
             $courseCode = planCourseCode($course);
             $courseName = trim(substr($course,strlen($courseCode)));
             $strength = ctype_digit($cells['C']) ? (int)$cells['C'] : null;
-            $rows[] = compact('className','course','courseCode','courseName','strength','hall','count');
+            $entry = compact('className','course','courseCode','courseName','strength','hall','count');
+            if ($ranges) {
+                $entry['hall'] = $cells['F'];
+                $entry['fromSeat'] = strtoupper($cells['D']);
+                $entry['toSeat'] = strtoupper($cells['E']);
+            }
+            $rows[] = $entry;
         }
         if (!$rows) continue;
         $sheets[$title] = $rows;

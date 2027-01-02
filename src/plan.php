@@ -38,7 +38,7 @@ function planClassKey(string $name): string {
         'BSCBIOINFORMATICS' => 'BSCBIOINF',
         'BSCBIOTECHNOLOGY' => 'BSCBIOTECH',
         'BSCCOMPUTERSCI', 'BSCCOMPUTERSCIENCE', 'BCS' => 'BSCCS',
-        'BSCDATASCIENCE' => 'BSCDATASCI',
+        'BSCDATASCIENCE', 'BSCDS' => 'BSCDATASCI',
         'BSCFORENSICSCIENCE' => 'BSCFORENSICSCI',
         'BSCINFORMATIONTECH', 'BSCINFORMATIONTECHNOLOGY' => 'BSCIT',
         'BVOCMULTIMEDIAANIMATION' => 'BVOCMA',
@@ -57,7 +57,7 @@ function planDesks($assignments): Generator {
 // Build desk ranges in sheet order, including courses whose PDF has not arrived.
 function planCoverage(array $papers, array $rows, array $halls): array {
     $directory = $used = $courses = $uploads = $issues = [];
-    $changes = $classes = $paperKeys = [];
+    $changes = $classes = $paperKeys = $rangeOffsets = $unknown = [];
     $total = $filled = $missing = $matched = 0;
     foreach ($halls as $hall) $directory[planHallKey($hall['name'])] = $hall;
     foreach ($rows as $row)
@@ -82,6 +82,27 @@ function planCoverage(array $papers, array $rows, array $halls): array {
             ['count'=>0,'assignments'=>[],'uploads'=>$uploads[$id] ?? [],'filled'=>0];
         if (isset($row['strength'])) $courses[$id]['strength'] = ($courses[$id]['strength'] ?? 0) + $row['strength'];
         $count = $row['count'];
+        $unresolved = false;
+        if (isset($row['fromSeat'])) {
+            // Seat numbers have gaps. Count actual students between the printed endpoints.
+            $index = $uploads[$id][0] ?? null;
+            $offset = $rangeOffsets[$id] ?? 0;
+            $count = $row['strength'] ?? 0;
+            if ($index === null) {
+                $unresolved = true;
+            } else {
+                $students = $papers[$index]['students'];
+                $end = $offset;
+                while (isset($students[$end]) && $students[$end]['seatNo'] !== $row['toSeat']) $end++;
+                if (($students[$offset]['seatNo'] ?? null) !== $row['fromSeat'] || !isset($students[$end])) {
+                    $courses[$id]['error'] = "Check the seat range for $className $code in {$row['hall']}.";
+                    $unresolved = true;
+                } else {
+                    $count = $end - $offset + 1;
+                    $rangeOffsets[$id] = $end + 1;
+                }
+            }
+        }
         $courses[$id]['count'] += $count;
         $total += $count;
         $raw = trim($row['hall']);
@@ -92,6 +113,12 @@ function planCoverage(array $papers, array $rows, array $halls): array {
             $side = strtoupper($parts[2]);
             $key = planHallKey($parts[1]);
         }
+        if ($unresolved) {
+            $unknown[$key][$side] = "$className $code";
+            continue;
+        }
+        if (isset($unknown[$key][$side]))
+            $courses[$id]['error'] = "Resolve the earlier range for {$unknown[$key][$side]} before assigning desks in $raw.";
         if (!isset($directory[$key]) || $count < 1) {
             $courses[$id]['error'] = "Check the hall and seat count for $className $code ($raw).";
             continue;
@@ -114,6 +141,10 @@ function planCoverage(array $papers, array $rows, array $halls): array {
         $matched += $size;
         $label = trim($course['className'].' '.$course['code']);
         $subject = planSubjectKey($paper['courseName']);
+        if (isset($course['error'])) {
+            $issues[] = $course['error'];
+            continue;
+        }
         if (count($course['uploads']) > 1) $course['error'] = "Different rosters use $label. Check the files and keep the correct one.";
         elseif (!$subject) $course['error'] = "Missing course name for $label.";
         elseif (isset($subjects[$subject]) && !isset($subjects[$subject][$course['code']]))

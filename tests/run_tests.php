@@ -298,6 +298,12 @@ $jumboXlsx = xlsxExportJumbo($assigned, [
 ]);
 $jumboZip = pureZipRead($jumboXlsx);
 assertTrue(isset($jumboZip['xl/worksheets/sheet1.xml']) && str_contains($jumboZip['xl/worksheets/sheet1.xml'], '<f>SUM('), 'Jumbo XLSX contains SUM formula');
+$ranges = array_values(readPlanSheets($jumboXlsx))[0];
+assertEq(planCoverage($batch,$ranges,$halls)['matched'],403,'Read jumbo ranges with serial numbers');
+assertEq(planCoverage($assigned,$ranges,$halls)['filled'],403,'Round-trip all hall ranges including shared desks');
+assertEq(planCoverage([],$ranges,$halls)['missing'],403,'Range plan shows declared strength before PDFs arrive');
+$ranges[0]['toSeat'] = 'UNKNOWN';
+assertTrue(!empty(planCoverage($batch,$ranges,$halls)['issues']),'Reject a seat range with an unknown end');
 
 $dailyXlsx = xlsxExportJumbo($assigned, [
     'mode' => 'daily-report',

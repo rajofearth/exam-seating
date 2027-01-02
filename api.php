@@ -200,7 +200,7 @@ function changeState(&$s, &$halls, $action, $input, &$stats = null) {
             if (!$file || strtolower(pathinfo($file['fileName'],PATHINFO_EXTENSION)) !== 'xlsx')
                 throw new RuntimeException('Choose an Excel plan (.xlsx).');
             $sheets = readPlanSheets(file_get_contents($file['path']),$headings);
-            if (!$sheets) throw new RuntimeException('No plan sheet with Hall and Capacity columns found.');
+            if (!$sheets) throw new RuntimeException('Choose a plan with Hall and Capacity or From/To seat numbers.');
             $s['planSheets'] = $sheets;
             $s['planHeadings'] = $headings;
             $s['planName'] = $file['fileName'];
