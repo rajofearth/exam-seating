@@ -62,7 +62,8 @@ final class XlsxSheet {
             $cell = '<c r="' . $ref . '"';
             $attr = $style ? ' s="' . $style . '"' : '';
             if (is_array($value)) {
-                $xml .= $cell . $attr . '><f>' . xlsxEsc($value['formula']) . '</f></c>';
+                $cached = isset($value['result']) ? '<v>'.(int)$value['result'].'</v>' : '';
+                $xml .= $cell . $attr . '><f>' . xlsxEsc($value['formula']) . '</f>'.$cached.'</c>';
             } elseif (is_int($value) || is_float($value)) {
                 $xml .= $cell . $attr . '><v>' . $value . '</v></c>';
             } else {
@@ -241,14 +242,16 @@ function xlsxExportJumbo(array $papers, array $opts): string {
         $ws->row(18, [...array_fill(0, $fixed, ''), 'From', 'To', ''], 19);
     }
     $start = $ws->next;
-    $number = 0;
+    $number = $totalStrength = $totalAssigned = 0;
     $styles = array_fill(0, $totalCols, 20);
     $styles[$fixed-3] = $styles[$fixed-1] = 19;
     foreach (reportEntries($papers) as ['paper' => $paper, 'rows' => $rows, 'strength' => $strength]) {
+        $totalStrength += $strength;
         if (count($rows)>1) for ($col=1; $col<=$fixed; $col++) $ws->merge($col,$col,count($rows));
         $prefix = [$paper['className'], $paper['courseCode'] . '  ' . $paper['courseName'], $strength];
         if ($includeSrNo) array_unshift($prefix, ++$number);
         foreach ($rows as $hr) {
+            $totalAssigned += $hr['count'];
             $details = $isDaily ? [$hr['hall'], (int)$hr['count']] : [$hr['fromSeat'], $hr['toSeat'], $hr['hall']];
             $lines = max(ceil(strlen($prefix[$fixed-3])/17),ceil(strlen($prefix[$fixed-2])/31));
             $ws->row(18 * max(1,(int)ceil($lines/count($rows))), array_merge($prefix, $details), $styles);
@@ -260,7 +263,7 @@ function xlsxExportJumbo(array $papers, array $opts): string {
     $total[$fixed-2] = 'TOTAL';
     foreach ($isDaily ? [$fixed, $totalCols] : [$fixed] as $col) {
         $letter = chr(64+$col);
-        $total[$col-1] = ['formula' => "SUM($letter$start:$letter$end)"];
+        $total[$col-1] = ['formula' => "SUM($letter$start:$letter$end)",'result'=>$col === $fixed ? $totalStrength : $totalAssigned];
     }
     $ws->row(22, $total, 21);
     return xlsxBuildWorkbook([$ws]);
