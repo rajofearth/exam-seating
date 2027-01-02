@@ -106,7 +106,7 @@ function xlsxStylesXml(): string {
     if (isset($xml)) return $xml;
     $formats = [
         // font, border, alignment, fill, wrap
-        [1,0,'right'], [2,0], [3,0], [4,0], [2,1], [2,1,'left'], [5,1],
+        [1,0,'right'], [2,0], [3,0], [4,0,'center',0,true], [2,1], [2,1,'left'], [5,1],
         [5,1,'left'], [6,0,'right'], [4,1], [7,1], [8,1], [8,1,'left'],
         [0,0], [9,0], [10,0], [11,0], [11,1,'center',2],
         [11,1,'center',0,true], [0,1,'center',0,true], [10,1],
@@ -191,7 +191,7 @@ function classSheet($paper,$name='Table 1') {
             [$paper['sessionName'] . '          Date : ' . $paper['date'] . '          Time : ' . $paper['time'], 4],
             ['Class: ' . strtoupper((string) $paper['className']) . '   Course Code: ' . $paper['courseCode'] . '   Course Name: ' . strtoupper((string) $paper['courseName']), 4],
         ];
-        foreach ($headerLines as [$text, $style]) $ws->title(17, $text, $style);
+        foreach ($headerLines as [$text, $style]) $ws->title($style === 4 && strlen($text) > 78 ? 32 : 17, $text, $style);
         $ws->row(18, ATTENDANCE_COLUMNS, [5,5,6,5,5]);
         foreach (attendanceRows($slice['students'], $slice['deskPrefix'], $slice['assignment']['deskOffset'] ?? 0) as $row) {
             $ws->row(16, $row, [7,7,8,7,7]);
@@ -250,7 +250,8 @@ function xlsxExportJumbo(array $papers, array $opts): string {
         if ($includeSrNo) array_unshift($prefix, ++$number);
         foreach ($rows as $hr) {
             $details = $isDaily ? [$hr['hall'], (int)$hr['count']] : [$hr['fromSeat'], $hr['toSeat'], $hr['hall']];
-            $ws->row(18, array_merge($prefix, $details), $styles);
+            $lines = max(ceil(strlen($prefix[$fixed-3])/17),ceil(strlen($prefix[$fixed-2])/31));
+            $ws->row(18 * max(1,(int)ceil($lines/count($rows))), array_merge($prefix, $details), $styles);
             $prefix = array_fill(0, $fixed, '');
         }
     }
