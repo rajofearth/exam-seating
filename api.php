@@ -40,7 +40,7 @@ function uploads($files) {
         yield ['fileName'=>$name, 'path'=>$paths[$i]];
     }
 }
-function importPapers(&$state, $action) {
+function importPapers(&$state, $action, &$stats) {
     $samples = $action === 'load_samples';
     $jumbo = $action === 'upload_jumbo';
     $files = $samples ? getSamplePdfFiles() : uploads($_FILES['files'] ?? []);
@@ -87,6 +87,8 @@ function importPapers(&$state, $action) {
         $added[] = $paper;
     }
     $n = count($added);
+    $stats = ['added'=>$n,'students'=>array_sum(array_map('getPaperStrength',$added)),
+        'duplicates'=>$duplicates,'repaired'=>count($repaired)];
     foreach ($repaired as $i=>$paper) $state['papers'][$i] = $paper;
     $notice = $duplicates ? ' Skipped '.$duplicates.($duplicates===1?' duplicate.':' duplicates.') : '';
     if ($repaired) $notice .= ' Updated headers in '.count($repaired).' PDFs.';
@@ -104,9 +106,9 @@ function importPapers(&$state, $action) {
     if ($samples) $state = ['jumboFaculty'=>'science'] + $state;
     else $state['pickHallSide'] = pickBalancedSide($state['papers'], $first['id']);
     $label = $samples ? "$n sample PDFs" : ($n === 1 ? $first['fileName'] : "$n PDFs");
-    return "Loaded $label (".array_sum(array_map('getPaperStrength',$added)).' students)'.$notice;
+    return "Loaded $label ({$stats['students']} students)".$notice;
 }
-function changeState(&$s, &$halls, $action, $input) {
+function changeState(&$s, &$halls, $action, $input, &$stats = null) {
     $id = (string)($input['id'] ?? '');
     $field = (string)($input['field'] ?? '');
     $value = $input['value'] ?? '';
@@ -115,7 +117,7 @@ function changeState(&$s, &$halls, $action, $input) {
     $active = activeIndex($s);
     $filter = &$s['selectedHallFilter'];
     switch ($action) {
-        case 'upload_pdfs': case 'load_samples': case 'upload_jumbo': return importPapers($s,$action);
+        case 'upload_pdfs': case 'load_samples': case 'upload_jumbo': return importPapers($s,$action,$stats);
         case 'set_mode':
             if (in_array($input['mode'] ?? 'class', ['class','jumbo','daily'], true)) $s['mode'] = $input['mode'] ?? 'class';
             return;
@@ -263,6 +265,7 @@ if (PHP_SAPI === 'cli-server' && !ini_get('zlib.output_compression')) ob_start('
 $ok = true;
 $toast = null;
 $action = '';
+$stats = null;
 try {
     if ($method === 'POST') {
         $type = strtolower($_SERVER['CONTENT_TYPE'] ?? '');
@@ -273,7 +276,7 @@ try {
         }
         $input = str_contains($type,'application/json') ? json_decode(file_get_contents('php://input'),true) : $_POST;
         $action = $_GET['action'] ?? $input['action'] ?? '';
-        $toast = changeState($state,$hallsMaster,$action,$input);
+        $toast = changeState($state,$hallsMaster,$action,$input,$stats);
     }
 } catch (Throwable $error) {
     $ok = false;
@@ -284,5 +287,5 @@ if ($partial && $action === 'toggle_hall_modal') exit(json_encode(['ok'=>true,'m
 $ctx = deriveViewContext($state,$hallsMaster);
 $rail = renderRailHtml($state,$ctx);
 if ($partial && in_array($action,['toggle_meta','set_pick_side','set_pick_hall'],true)) exit(json_encode(compact('ok','rail')));
-echo json_encode(compact('ok','toast','rail') + ['header'=>renderHeaderHtml($state,$ctx),
+echo json_encode(compact('ok','toast','rail','stats') + ['header'=>renderHeaderHtml($state,$ctx),
     'viewport'=>renderViewportHtml($state,$ctx),'modal'=>renderModalHtml($state,$hallsMaster)]);
